@@ -111,6 +111,19 @@ The script also creates a ZIP for a GitHub Release. Build outputs, export
 templates and local diagnostics are ignored by Git. See
 [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md) for packaging and publishing.
 
+## Android test build
+
+Install the matching Godot Android export templates and configure the Java and
+Android SDK paths in **Editor Settings → Export → Android**. In **Project →
+Export**, select **Min Hero Extended Android** and export with **Export With
+Debug** checked to create a locally signed test APK. The preset includes
+ARM64 for phones and x86-64 for emulators.
+[Godot Android setup](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_android.html)
+
+Play in landscape. Drag across the D-pad to change direction, tap **Interact**
+when it lights up, and tap a move in battle to preview its details and type
+hints. **Use Move** confirms the preview.
+
 ## Development
 
 `src/` contains domain/application/presentation code, `scenes/` Godot scenes,

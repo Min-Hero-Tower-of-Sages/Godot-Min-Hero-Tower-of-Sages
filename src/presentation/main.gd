@@ -154,6 +154,9 @@ var _mouse_point := Vector2(-1.0, -1.0)
 var type_guide: TypeGuideView
 var _type_guide_button: Button
 var _hovered_effectiveness_move: MoveDefinition
+var _touch_battle := AndroidRoomControls.enabled()
+var _touch_confirm: Button
+var _touch_preview_move: Dictionary = {}
 var _effectiveness_layer: Control
 var _effectiveness_badges: Dictionary = {}
 var _effectiveness_signature := ""
@@ -237,6 +240,16 @@ func _ready() -> void:
 	move_tooltip = MOVE_TOOLTIP_SCRIPT.new() as BattleMoveTooltip
 	add_child(move_tooltip)
 	move_tooltip.z_index = 1100
+	if _touch_battle:
+		_touch_confirm = TypeGuideView.text_button(self, "Use Move", Vector2.ZERO, Vector2(136, 46), _confirm_touch_move, 23)
+		_touch_confirm.name = "UseMove"
+		_touch_confirm.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		_touch_confirm.offset_left = -152.0
+		_touch_confirm.offset_top = -62.0
+		_touch_confirm.offset_right = -16.0
+		_touch_confirm.offset_bottom = -16.0
+		_touch_confirm.z_index = 1200
+		_touch_confirm.hide()
 	stats_panel = BattleStatsPanel.new()
 	stats_panel.name = "StatsPanel"
 	stats_panel.z_index = 1100
@@ -572,7 +585,7 @@ func _process(_delta: float) -> void:
 		_type_guide_button.visible = net_role != &"replay" # Keep replay transport controls unobstructed.
 		_type_guide_button.disabled = catalog == null or busy or forfeit_confirmation.visible or _battle_result_presented
 	if move_tooltip != null and move_tooltip.visible:
-		move_tooltip.follow_mouse(get_global_mouse_position(), size)
+		_position_move_tooltip()
 	_update_target_cursor()
 	_refresh_stats_panel()
 	_refresh_effectiveness_hints()
@@ -646,6 +659,8 @@ func _input(event: InputEvent) -> void:
 		_update_target_cursor()
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if _touch_battle and _touch_move_control_at(event.position):
+			return
 		if is_instance_valid(_audio_controls) and _audio_controls.get_global_rect().has_point(event.position):
 			return # Leave corner audio controls to the GUI, not target picking.
 		if stats_panel.visible and stats_panel.get_global_rect().has_point(event.position):
@@ -1260,11 +1275,14 @@ func _build_move_buttons(decision: Dictionary, shown_id: StringName = &"") -> vo
 		button.modulate.a = 1.0 if can_use else 0.3
 		for state_name in [&"normal", &"hover", &"pressed", &"focus", &"disabled"]:
 			button.add_theme_stylebox_override(state_name, StyleBoxEmpty.new())
-		button.mouse_entered.connect(_show_move_tooltip.bind(move))
-		button.mouse_exited.connect(_hide_move_tooltip)
-		if can_use and interactive:
-			button.pressed.connect(_choose_move.bind(legal_move.duplicate(true)))
-			button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		if _touch_battle:
+			button.pressed.connect(_preview_touch_move.bind(move, legal_move.duplicate(true)))
+		else:
+			button.mouse_entered.connect(_show_move_tooltip.bind(move))
+			button.mouse_exited.connect(_hide_move_tooltip)
+			if can_use and interactive:
+				button.pressed.connect(_choose_move.bind(legal_move.duplicate(true)))
+				button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		move_buttons.add_child(button)
 		var name_bubble := Label.new()
 		name_bubble.name = "MoveNameBubble"
@@ -1334,7 +1352,7 @@ func _build_move_buttons(decision: Dictionary, shown_id: StringName = &"") -> vo
 			navigation.disabled = page_index + direction < 0 or page_index + direction >= page_count
 			navigation.pressed.connect(_change_move_page.bind(direction))
 			move_buttons.add_child(navigation)
-	event_text.text = "Your turn — choose a move"
+	event_text.text = "Your turn — tap a move to preview it" if _touch_battle else "Your turn — choose a move"
 	_animate_move_selector_in()
 	if interactive:
 		_show_move_selection_hint()
@@ -1457,6 +1475,8 @@ func _animate_move_selector_in() -> void:
 
 func _animate_move_selector_out() -> void:
 	_hide_move_selection_hint()
+	if _touch_battle:
+		_hide_move_tooltip()
 	if not move_panel.visible or _move_selector_exiting:
 		return
 	for tween in _move_selector_tweens:
@@ -1502,6 +1522,8 @@ func _animate_move_selector_out() -> void:
 
 func _reset_move_selector_animation() -> void:
 	_hide_move_selection_hint(true)
+	if _touch_battle:
+		_hide_move_tooltip()
 	for tween in _move_selector_tweens:
 		if tween != null and tween.is_running():
 			tween.kill()
@@ -1521,11 +1543,41 @@ func _show_move_tooltip(move: MoveDefinition) -> void:
 	if not busy and not _move_selector_exiting:
 		_hovered_effectiveness_move = move
 		move_tooltip.show_move(move)
+		_position_move_tooltip()
+
+func _position_move_tooltip() -> void:
+	if _touch_battle:
+		move_tooltip.position = Vector2(maxf(8.0, (size.x - move_tooltip.size.x) * 0.5), 48.0)
+	else:
 		move_tooltip.follow_mouse(get_global_mouse_position(), size)
 
 func _hide_move_tooltip() -> void:
 	move_tooltip.hide()
 	_hovered_effectiveness_move = null
+	if _touch_battle:
+		_touch_preview_move = {}
+		_touch_confirm.hide()
+
+func _preview_touch_move(move: MoveDefinition, legal_move: Dictionary) -> void:
+	if busy or _move_selector_exiting or not move_panel.visible or not pending_move.is_empty() or forfeit_confirmation.visible or is_instance_valid(type_guide):
+		return
+	_touch_preview_move = legal_move
+	_touch_confirm.visible = not legal_move.is_empty()
+	_show_move_tooltip(move)
+	_refresh_effectiveness_hints()
+
+func _confirm_touch_move() -> void:
+	if not _touch_preview_move.is_empty() and not is_instance_valid(type_guide):
+		_choose_move(_touch_preview_move)
+
+func _touch_move_control_at(point: Vector2) -> bool:
+	if _touch_confirm.visible and _touch_confirm.get_global_rect().has_point(point):
+		return true
+	if move_panel.visible and not _move_selector_exiting:
+		for child in move_buttons.get_children():
+			if child is Button and child.visible and child.get_global_rect().has_point(point):
+				return true
+	return false
 
 func _open_type_guide() -> void:
 	if is_instance_valid(type_guide) or catalog == null or busy or forfeit_confirmation.visible or _battle_result_presented: return
@@ -1770,7 +1822,7 @@ func _submit_pending_move() -> void:
 func _forfeit() -> void:
 	if busy or forfeit_button.disabled:
 		return
-	move_tooltip.hide()
+	_hide_move_tooltip()
 	forfeit_confirmation.visible = true
 	_set_forfeit_enabled(false)
 

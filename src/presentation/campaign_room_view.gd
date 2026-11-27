@@ -39,6 +39,7 @@ var _player_sprite: AnimatedSprite2D
 var _camera: Camera2D
 var _title: Label
 var _prompt: Control
+var _touch_controls: AndroidRoomControls
 var _player_gender: StringName = &"male"
 var _facing_pose: StringName = &"front"
 var _facing_left := false
@@ -470,22 +471,26 @@ func _try_move_axis(displacement: Vector2, airborne: bool = false) -> void:
 					return
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not _controls_enabled or _puzzle_jump_ticks > 0:
-		return
 	# Space/Enter are the source actions; configured E remains an alternate.
 	# Check the action as well as physical-key events with a zero keycode.
 	if not event.is_action_pressed("interact") and not event.is_action_pressed("ui_accept") and not (event is InputEventKey and event.pressed and (event.keycode == KEY_E or event.physical_keycode == KEY_E)):
 		return
+	if _interact_with_nearby():
+		get_viewport().set_input_as_handled()
+
+func _interact_with_nearby() -> bool:
+	if not _controls_enabled or _puzzle_jump_ticks > 0:
+		return false
 	# Space can arrive before physics has delivered an area's enter/exit
 	# signal. Use the current source rectangle, not a stale overlap list.
 	_refresh_nearby_interactions(false)
 	if _nearby_interactions.is_empty():
-		return
+		return false
 	_nearby_interactions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return _player.position.distance_squared_to(a.position) < _player.position.distance_squared_to(b.position)
 	)
 	interaction_requested.emit(_nearby_interactions[0].interaction.duplicate(true))
-	get_viewport().set_input_as_handled()
+	return true
 
 func set_controls_enabled(enabled: bool) -> void:
 	_controls_enabled = enabled
@@ -1337,9 +1342,18 @@ func _create_hud() -> void:
 	_prompt.position = Vector2(0, 465)
 	layer.add_child(_prompt)
 	_prompt.configure()
+	if AndroidRoomControls.enabled():
+		_touch_controls = AndroidRoomControls.new()
+		_touch_controls.name = "AndroidRoomControls"
+		_touch_controls.interact_requested.connect(_interact_with_nearby)
+		layer.add_child(_touch_controls)
 
 func _update_action_indicator() -> void:
 	if _prompt == null:
+		return
+	if _touch_controls != null:
+		_touch_controls.visible = _controls_enabled
+		_touch_controls.set_interaction_available(not _nearby_interactions.is_empty())
 		return
 	var zone := ""
 	if not _nearby_interactions.is_empty():

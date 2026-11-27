@@ -825,7 +825,8 @@ func _show_character_creation() -> void:
 	name_box.text_changed.connect(_sanitize_character_name)
 	name_entry = name_box
 	screen.add_child(name_box)
-	name_box.grab_focus()
+	if not AndroidRoomControls.enabled():
+		name_box.grab_focus()
 	name_box.caret_column = name_box.text.length()
 	var ok := _texture_button(screen, CHARACTER_OK_BUTTON, panel_origin + Vector2(118.0, 179.0))
 	if ok != null:
@@ -1098,7 +1099,7 @@ func _refresh_source_hud() -> void:
 			room_hud.add_child(_hud_map)
 			_hud_map.open_requested.connect(_show_floor_map)
 		_hud_map.configure(runtime.catalog, runtime.session.state, runtime.session.campaign, true)
-		_hud_map.position = Vector2(9, 404)
+		_hud_map.position = Vector2(9, 46) if AndroidRoomControls.enabled() else Vector2(9, 404)
 	else:
 		_remove_source_hud_map()
 
