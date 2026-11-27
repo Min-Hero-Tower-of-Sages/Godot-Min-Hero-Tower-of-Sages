@@ -1548,27 +1548,36 @@ func _power_preview(form: ModWorkshopForm, record: Dictionary, tier: Dictionary)
 		for index in effects.size():
 			var effect: Dictionary = effects[index]
 			var kind := String(effect.get("kind", ""))
-			if kind not in ["damage", "heal", "periodic_damage", "periodic_heal"] or String(effect.get("scaling", "")) not in ["attack", "healing"]: continue
+			var scaling := String(effect.get("scaling", ""))
+			# Any amount kind may scale with any source (EffectScaling), not just its usual stat.
+			if kind not in ["damage", "heal", "periodic_damage", "periodic_heal", "shield", "self_damage"] or scaling not in ["attack", "healing", "health_stat_percent", "energy_stat_percent"]: continue
 			shown += 1
 			var healing := kind in ["heal", "periodic_heal"]
-			var low := LegacyCombatMath.calculate_scaled_amount(float(effect.get("amount", 0)), float(effect.get("random_bonus", 0)), stat, level, 0.0)
-			var high := LegacyCombatMath.calculate_scaled_amount(float(effect.get("amount", 0)), float(effect.get("random_bonus", 0)), stat, level, 1.0)
+			var percent := scaling.ends_with("_percent")
+			var low := float(effect.get("amount", 0))
+			var high := low + float(effect.get("random_bonus", 0))
+			if not percent:
+				low = LegacyCombatMath.calculate_scaled_amount(float(effect.get("amount", 0)), float(effect.get("random_bonus", 0)), stat, level, 0.0)
+				high = LegacyCombatMath.calculate_scaled_amount(float(effect.get("amount", 0)), float(effect.get("random_bonus", 0)), stat, level, 1.0)
 			var line := HFlowContainer.new()
 			line.add_theme_constant_override("h_separation", 5)
 			line.add_theme_constant_override("v_separation", 3)
 			table.add_child(line)
 			var turns := int(effect.get("duration", 0))
 			var periodic := kind.begins_with("periodic")
-			var caption := "%d. %s%s" % [index + 1, "Heal" if healing else "Damage", " / turn" if periodic else ""]
+			var noun: String = {"shield": "Shield", "self_damage": "Recoil"}.get(kind, "Heal" if healing else "Damage")
+			var caption := "%d. %s%s" % [index + 1, noun, " / turn" if periodic else ""]
 			_label(caption, 12, ModWorkshopForm.INK, line).custom_minimum_size.x = 104
-			ModWorkshopForm.chip(_range_text(low, high, 1.0), Color8(168, 184, 199), line)
-			if bool(effect.get("type_effectiveness", false)):
+			var pool_text := "%% of max %s" % ("Health" if scaling == "health_stat_percent" else "Energy") if percent else ""
+			ModWorkshopForm.chip(_range_text(low, high, 1.0) + pool_text, Color8(168, 184, 199), line)
+			# Shields and recoil ignore type matchups; damage and healing apply them.
+			if kind not in ["shield", "self_damage"] and bool(effect.get("type_effectiveness", false)):
 				# Healing swaps the chart: a type the move is strong against heals less.
-				ModWorkshopForm.chip("%s %s" % ["boosted" if healing else "strong", _range_text(low, high, strong)], Color8(112, 205, 128), line)
-				ModWorkshopForm.chip("%s %s" % ["reduced" if healing else "resisted", _range_text(low, high, weak)], Color8(238, 108, 98), line)
-			if periodic and turns > 1: ModWorkshopForm.chip("%s over %d turns" % [_range_text(low * turns, high * turns, 1.0), turns], Color8(246, 214, 104), line)
+				ModWorkshopForm.chip("%s %s" % ["boosted" if healing else "strong", _range_text(low, high, strong) + pool_text], Color8(112, 205, 128), line)
+				ModWorkshopForm.chip("%s %s" % ["reduced" if healing else "resisted", _range_text(low, high, weak) + pool_text], Color8(238, 108, 98), line)
+			if periodic and turns > 1: ModWorkshopForm.chip("%s over %d turns" % [_range_text(low * turns, high * turns, 1.0) + pool_text, turns], Color8(246, 214, 104), line)
 		if shown == 0:
-			_label("This tier has no damage or healing that scales with Attack/Healing.", 12, ModWorkshopForm.MUTED, table)
+			_label("This tier has no damage, healing, shield or recoil with a \"Scales with\" source.", 12, ModWorkshopForm.MUTED, table)
 		else:
 			var hint := _label("+10%% when the user shares the move's type. Critical hits double direct damage.%s" % (" Over-time ticks ignore types with the Piercing Over-Time save mod." if effects.any(func(effect: Dictionary) -> bool: return String(effect.get("kind", "")).begins_with("periodic")) else ""), 11, ModWorkshopForm.MUTED, table)
 			hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1606,7 +1615,8 @@ func _effect_text(effect: Dictionary) -> String:
 	var amount := int(effect.get("amount", 0))
 	var bonus := int(effect.get("random_bonus", 0))
 	var power := str(amount) if bonus <= 0 else "%d-%d" % [amount, amount + bonus]
-	var scale_text: String = {"attack": " + Attack", "healing": " + Healing", "energy_stat_percent": " (% of Energy)", "health_stat_percent": " (% of Health)"}.get(String(effect.get("scaling", "none")), "")
+	var scaling := String(effect.get("scaling", "none"))
+	var scale_text: String = {"attack": " + Attack", "healing": " + Healing", "energy_stat_percent": "% of the user's max Energy", "health_stat_percent": "% of the user's max Health"}.get(scaling, "")
 	var who: String = {"actor": "itself", "enemy_targets": "the enemy", "ally_targets": "an ally", "both_target_groups": "everyone targeted", "allied_team": "the whole team"}.get(String(effect.get("target", "")), "the target")
 	var turns := int(effect.get("duration", 0))
 	var for_turns := " for %d turn%s" % [turns, "" if turns == 1 else "s"] if turns > 0 else ""
@@ -1615,7 +1625,10 @@ func _effect_text(effect: Dictionary) -> String:
 	match kind:
 		"damage": text = "Deals %s%s damage to %s" % [power, scale_text, who]
 		"heal": text = "Heals %s for %s%s" % [who, power, scale_text]
-		"energy": text = ("Gives %s %s energy" % [who, power]) if amount >= 0 else "Drains %d energy from %s" % [-amount, who]
+		"energy":
+			# Energy keeps the recovered rule: a percentage of the recipient's own maximum.
+			var unit := "% of its max energy" if scaling == "energy_stat_percent" else " energy"
+			text = ("Gives %s %s%s" % [who, power, unit]) if amount >= 0 else "Drains %d%s from %s" % [-amount, unit, who]
 		"stat_stage": text = "%s %s's %s by %d%s" % ["Raises" if amount >= 0 else "Lowers", who, stat if not stat.is_empty() else "stat", absi(amount), for_turns]
 		"shield": text = "Shields %s with %s%s%s" % [who, power, scale_text, for_turns]
 		"reflect": text = "%s reflects damage%s" % [who.capitalize(), for_turns]

@@ -5,6 +5,7 @@ const LegacyRolls = preload("res://src/domain/battle/legacy_move_rolls.gd")
 const LegacyMath = preload("res://src/domain/battle/legacy_combat_math.gd")
 const LegacyModifiers = preload("res://src/domain/battle/legacy_combat_modifiers.gd")
 const LegacyAi = preload("res://src/domain/battle/legacy_ai_planner.gd")
+const ScalingRules = preload("res://src/domain/battle/effect_scaling.gd")
 const BATTLE_RESULT_SCRIPT = preload("res://src/domain/battle/battle_result.gd")
 const RULE_MODULE_CONTEXT_SCRIPT = preload("res://src/domain/battle/battle_rule_context.gd")
 
@@ -535,8 +536,8 @@ func _tick_periodic_effects() -> void:
 				if not ConditionEffectExecutor.is_effect_active(status, effect): continue
 				duration = maxi(duration, effect.duration)
 				if effect.kind not in [EffectDefinition.Kind.PERIODIC_DAMAGE, EffectDefinition.Kind.PERIODIC_HEAL]: continue
-				var stat := LegacyModifiers.effective_attack(source, _content, _state.combatants) if effect.kind == EffectDefinition.Kind.PERIODIC_DAMAGE else LegacyModifiers.effective_healing(source, _content, _state.combatants)
-				var amount := float(LegacyMath.calculate_scaled_amount(effect.amount, effect.random_bonus, stat, source.level, _rng.next_unit()))
+				# Each tick rolls again from the source, using the effect's "Scales with".
+				var amount := ScalingRules.roll(effect, source, _content, _state.combatants, _rng)
 				var effectiveness := 1.0
 				if effect.uses_type_effectiveness and _type_chart != null and not _state.periodic_ignores_types:
 					effectiveness = _type_chart.combined_multiplier(move.type_id, target.type_ids, effect.kind == EffectDefinition.Kind.PERIODIC_HEAL)

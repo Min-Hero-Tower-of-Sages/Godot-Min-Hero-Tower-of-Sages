@@ -3,6 +3,7 @@ extends EffectExecutor
 
 const LegacyMath = preload("res://src/domain/battle/legacy_combat_math.gd")
 const LegacyModifiers = preload("res://src/domain/battle/legacy_combat_modifiers.gd")
+const ScalingRules = preload("res://src/domain/battle/effect_scaling.gd")
 
 func execute(effect: EffectDefinition, context: Dictionary) -> void:
 	var actor: CombatantState = context.actor
@@ -14,16 +15,15 @@ func execute(effect: EffectDefinition, context: Dictionary) -> void:
 	var combatants: Dictionary = context.get("combatants", {})
 	var shared: Dictionary = context.get("shared_amounts", {})
 	var amount: float
-	if effect.scaling == EffectDefinition.Scaling.ATTACK:
+	if effect.scaling != EffectDefinition.Scaling.NONE:
 		var cache_key := "%s:damage" % effect.id
 		if effect.roll_scope == EffectDefinition.RollScope.SHARED_MOVE and shared.has(cache_key):
 			amount = float(shared[cache_key])
 		else:
-			amount = LegacyMath.calculate_scaled_amount(effect.amount, effect.random_bonus, LegacyModifiers.effective_attack(actor, content, combatants), actor.level, rng.next_unit())
+			amount = ScalingRules.roll(effect, actor, content, combatants, rng)
 			if effect.roll_scope == EffectDefinition.RollScope.SHARED_MOVE: shared[cache_key] = amount
 	else:
-		var raw := effect.amount + (rng.next_int(effect.random_bonus + 1) if effect.random_bonus > 0 else 0)
-		amount = maxi(0, raw + actor.attack)
+		amount = maxf(0.0, ScalingRules.roll(effect, actor, content, combatants, rng)) # Flat: no stat added.
 	if move != null and move.type_id in actor.type_ids:
 		amount *= LegacyMath.STAB_MODIFIER
 	var effectiveness := 1.0

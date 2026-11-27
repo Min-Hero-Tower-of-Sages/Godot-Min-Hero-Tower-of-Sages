@@ -1,15 +1,12 @@
 class_name ShieldEffectExecutor
 extends EffectExecutor
 
-const LegacyMath = preload("res://src/domain/battle/legacy_combat_math.gd")
-const LegacyModifiers = preload("res://src/domain/battle/legacy_combat_modifiers.gd")
+const ScalingRules = preload("res://src/domain/battle/effect_scaling.gd")
 
 func execute(effect: EffectDefinition, context: Dictionary) -> void:
 	var actor: CombatantState = context.actor
 	var target: CombatantState = context.target
-	var amount := effect.amount
-	if effect.scaling == EffectDefinition.Scaling.HEALING:
-		amount = LegacyMath.calculate_scaled_amount(effect.amount, effect.random_bonus, LegacyModifiers.effective_healing(actor, context.content, context.combatants), actor.level, context.rng.next_unit())
+	var amount := int(ScalingRules.roll(effect, actor, context.content, context.combatants, context.rng))
 	if amount > target.shield:
 		target.shield = amount
 		target.max_shield = amount

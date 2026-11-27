@@ -8,6 +8,7 @@ extends RefCounted
 
 const LegacyMath = preload("res://src/domain/battle/legacy_combat_math.gd")
 const LegacyModifiers = preload("res://src/domain/battle/legacy_combat_modifiers.gd")
+const ScalingRules = preload("res://src/domain/battle/effect_scaling.gd")
 const DESPERATION_ID := &"base:move/desperation/tier1"
 
 var _team_threats: Dictionary = {}
@@ -116,7 +117,7 @@ func _damage_threat(move: MoveDefinition, actor: CombatantState, target: Combata
 		if effect == null: continue
 		match effect.kind:
 			EffectDefinition.Kind.DAMAGE:
-				target_value += _scaled_expected(effect, actor, false, content, state)
+				target_value += _scaled_expected(effect, actor, content, state)
 			EffectDefinition.Kind.PERIODIC_DAMAGE:
 				# Original AI calculates a scaled temporary, then accidentally adds raw average power.
 				if not _periodic_active(target, move.id): target_value += effect.amount + effect.random_bonus / 2.0
@@ -128,7 +129,7 @@ func _damage_threat(move: MoveDefinition, actor: CombatantState, target: Combata
 				self_value -= _typed_self_amount(effect, move, actor, content, chart, state)
 			EffectDefinition.Kind.HEAL:
 				if effect.target_scope == EffectDefinition.TargetScope.ACTOR:
-					self_value += minf(_scaled_expected(effect, actor, true, content, state), actor.max_health - actor.health)
+					self_value += minf(_scaled_expected(effect, actor, content, state), actor.max_health - actor.health)
 			EffectDefinition.Kind.HEALTH_PERCENT_DAMAGE:
 				if effect.target_scope == EffectDefinition.TargetScope.ACTOR: self_value -= actor.max_health * effect.amount / 100.0
 			EffectDefinition.Kind.STAT_STAGE:
@@ -163,11 +164,11 @@ func _healing_threat(move: MoveDefinition, actor: CombatantState, target: Combat
 		if effect == null: continue
 		match effect.kind:
 			EffectDefinition.Kind.HEAL:
-				var amount := _scaled_expected(effect, actor, true, content, state) * heal_multiplier
+				var amount := _scaled_expected(effect, actor, content, state) * heal_multiplier
 				if move.type_id in actor.type_ids: amount *= LegacyMath.STAB_MODIFIER
 				target_value += minf(amount, target.max_health - target.health)
 			EffectDefinition.Kind.SHIELD:
-				var shield := _scaled_expected(effect, actor, true, content, state) * heal_multiplier
+				var shield := _scaled_expected(effect, actor, content, state) * heal_multiplier
 				if move.type_id in actor.type_ids: shield *= LegacyMath.STAB_MODIFIER
 				if shield > target.shield: target_value += shield - target.shield
 			EffectDefinition.Kind.PERIODIC_HEAL:
@@ -221,12 +222,11 @@ func _buff_value(stat_id: StringName, stages: int, target: CombatantState, threa
 		&"base:stat/health": return float(target.max_health) / 150.0 * threat * rate
 	return 0.0
 
-func _scaled_expected(effect: EffectDefinition, actor: CombatantState, healing: bool, content: ContentCatalog, state: BattleState) -> float:
-	var stat := LegacyModifiers.effective_healing(actor, content, state.combatants) if healing else LegacyModifiers.effective_attack(actor, content, state.combatants)
-	return LegacyMath.calculate_scaled_amount(effect.amount + effect.random_bonus / 2.0, 0.0, stat, actor.level, 0.0)
+func _scaled_expected(effect: EffectDefinition, actor: CombatantState, content: ContentCatalog, state: BattleState) -> float:
+	return ScalingRules.expected(effect, actor, content, state.combatants)
 
 func _typed_self_amount(effect: EffectDefinition, move: MoveDefinition, actor: CombatantState, content: ContentCatalog, chart: TypeChartDefinition, state: BattleState) -> float:
-	var amount := _scaled_expected(effect, actor, false, content, state)
+	var amount := _scaled_expected(effect, actor, content, state)
 	if move.type_id in actor.type_ids: amount *= LegacyMath.STAB_MODIFIER
 	if chart != null: amount *= chart.combined_multiplier(move.type_id, actor.type_ids)
 	if amount > actor.health: return _threat(actor) * 1.3

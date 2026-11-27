@@ -1,8 +1,7 @@
 class_name SelfDamageEffectExecutor
 extends EffectExecutor
 
-const LegacyMath = preload("res://src/domain/battle/legacy_combat_math.gd")
-const LegacyModifiers = preload("res://src/domain/battle/legacy_combat_modifiers.gd")
+const ScalingRules = preload("res://src/domain/battle/effect_scaling.gd")
 
 func execute(effect: EffectDefinition, context: Dictionary) -> void:
 	var actor: CombatantState = context.actor
@@ -15,7 +14,7 @@ func execute(effect: EffectDefinition, context: Dictionary) -> void:
 		if shared.has(key):
 			amount = int(shared[key])
 		else:
-			amount = LegacyMath.calculate_scaled_amount(effect.amount, effect.random_bonus, LegacyModifiers.effective_attack(actor, context.content, context.combatants), actor.level, context.rng.next_unit())
+			amount = int(ScalingRules.roll(effect, actor, context.content, context.combatants, context.rng))
 			shared[key] = amount
 	var requested := amount
 	var absorbed := 0

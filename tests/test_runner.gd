@@ -26,6 +26,7 @@ func _ready() -> void:
 	_test_periodic_refresh_and_shield_block()
 	_test_armor_reflection_and_redirection_order()
 	_test_passive_stats_self_damage_and_shields()
+	_test_effect_scaling_sources()
 	_test_derived_health_and_energy_maxima()
 	_test_equal_speed_tie_preference()
 	_test_shield_and_resurrection_battle_modifiers()
@@ -871,6 +872,102 @@ func _test_passive_stats_self_damage_and_shields() -> void:
 	self_effect.amount = 25
 	self_executor.execute(self_effect, {"actor": actor, "content": catalog, "combatants": combatants, "shared_amounts": {}, "rng": BattleRng.new(1), "emit": Callable(self, "_ignore_event")})
 	_expect(actor.health == 136 and actor.shield == 0, "percentage self-damage must use maximum health and integer AddToHealth semantics")
+
+## Mod Workshop "Scales with": every amount kind honours the chosen source,
+## not only the stat its kind normally uses. Level 10 gives the legacy
+## formula a factor of 8, so 30 power is 24 from 300 Attack, 120 from 1500 Healing.
+func _test_effect_scaling_sources() -> void:
+	var catalog := SampleFactory.build_catalog()
+	var pack := catalog.packs[0]
+	var strike := pack.definitions.filter(func(definition): return definition is MoveDefinition and definition.id == &"foundation:move/strike/tier1")[0] as MoveDefinition
+	var caster :=CombatantState.from_setup({"instance_id": "caster", "team": 0, "level": 10, "max_health": 400, "max_energy": 200, "attack": 300, "healing": 1500, "critical_chance": 0.0})
+	var ally := CombatantState.from_setup({"instance_id": "ally", "team": 0, "max_health": 400, "health": 100})
+	var foe := CombatantState.from_setup({"instance_id": "foe", "team": 1, "max_health": 500})
+	var combatants := {caster.instance_id: caster, ally.instance_id: ally, foe.instance_id: foe}
+	var run := func(executor: GDScript, effect: EffectDefinition, target: CombatantState, rng: BattleRng) -> void:
+		executor.new().execute(effect, {"actor": caster, "target": target, "move": strike, "content": catalog, "combatants": combatants, "shared_amounts": {}, "rng": rng, "emit": Callable(self, "_ignore_event")})
+	var make := func(kind: EffectDefinition.Kind, scaling: EffectDefinition.Scaling, amount: int) -> EffectDefinition:
+		var effect := EffectDefinition.new()
+		effect.id = &"foundation:effect/scaling_test"
+		effect.display_name = "Scaling test"
+		effect.kind = kind
+		effect.scaling = scaling
+		effect.amount = amount
+		return effect
+	var heal_executor := preload("res://src/domain/battle/heal_effect_executor.gd")
+	var damage_executor := preload("res://src/domain/battle/damage_effect_executor.gd")
+	var shield_executor := preload("res://src/domain/battle/shield_effect_executor.gd")
+	var self_executor := preload("res://src/domain/battle/self_damage_effect_executor.gd")
+	run.call(heal_executor, make.call(EffectDefinition.Kind.HEAL, EffectDefinition.Scaling.ATTACK, 30), ally, BattleRng.new(1, [0]))
+	_expect(ally.health == 124, "a heal set to scale with Attack must use the user's Attack, not Healing")
+	run.call(damage_executor, make.call(EffectDefinition.Kind.DAMAGE, EffectDefinition.Scaling.HEALING, 30), foe, BattleRng.new(1, [0]))
+	_expect(foe.health == 380, "damage set to scale with Healing must use the user's Healing, not Attack")
+	run.call(damage_executor, make.call(EffectDefinition.Kind.DAMAGE, EffectDefinition.Scaling.HEALTH_STAT_PERCENT, 10), foe, BattleRng.new(1, [0]))
+	_expect(foe.health == 340, "damage scaling with Health must deal a percentage of the user's maximum health")
+	var rolled := make.call(EffectDefinition.Kind.DAMAGE, EffectDefinition.Scaling.HEALTH_STAT_PERCENT, 10) as EffectDefinition
+	rolled.random_bonus = 10
+	var rolled_rng := BattleRng.new(1, [500000])
+	run.call(damage_executor, rolled, foe, rolled_rng)
+	_expect(foe.health == 280 and int(rolled_rng.snapshot().script_index) == 1, "a percentage source must roll its bonus once, like the legacy power roll")
+	run.call(heal_executor, make.call(EffectDefinition.Kind.HEAL, EffectDefinition.Scaling.ENERGY_STAT_PERCENT, 25), ally, BattleRng.new(1, [0]))
+	_expect(ally.health == 174, "a heal scaling with Energy must restore a percentage of the user's maximum energy")
+	run.call(shield_executor, make.call(EffectDefinition.Kind.SHIELD, EffectDefinition.Scaling.ATTACK, 30), ally, BattleRng.new(1, [0]))
+	_expect(ally.shield == 24, "a shield set to scale with Attack must use the user's Attack")
+	run.call(shield_executor, make.call(EffectDefinition.Kind.SHIELD, EffectDefinition.Scaling.HEALTH_STAT_PERCENT, 50), ally, BattleRng.new(1, [0]))
+	_expect(ally.shield == 200, "a shield scaling with Health must use a percentage of the user's maximum health")
+	run.call(self_executor, make.call(EffectDefinition.Kind.SELF_DAMAGE, EffectDefinition.Scaling.HEALING, 10), caster, BattleRng.new(1, [0]))
+	_expect(caster.health == 360, "recoil set to scale with Healing must use the user's Healing")
+	run.call(damage_executor, make.call(EffectDefinition.Kind.DAMAGE, EffectDefinition.Scaling.NONE, 7), foe, BattleRng.new(1, [0]))
+	_expect(foe.health == 273, "NONE damage must be the flat amount, without adding the user's Attack")
+	var flat_heal := make.call(EffectDefinition.Kind.HEAL, EffectDefinition.Scaling.NONE, 5) as EffectDefinition
+	flat_heal.random_bonus = 4
+	var flat_rng := BattleRng.new(1, [3])
+	run.call(heal_executor, flat_heal, ally, flat_rng)
+	_expect(ally.health == 182 and int(flat_rng.snapshot().script_index) == 1, "a flat heal must add only its integer bonus roll (5 + 3), not the user's Healing")
+	var planner := preload("res://src/domain/battle/legacy_ai_planner.gd").new()
+	var plan_state := BattleState.new()
+	plan_state.combatants = combatants
+	_expect(is_equal_approx(planner._scaled_expected(flat_heal, caster, catalog, plan_state), 7.0), "the AI must plan a flat effect at its average power (5 + 4 / 2)")
+	_expect(is_equal_approx(planner._scaled_expected(make.call(EffectDefinition.Kind.HEAL, EffectDefinition.Scaling.ATTACK, 30), caster, catalog, plan_state), 24.0), "the AI must plan a cross-scaled heal with the stat it actually uses")
+
+	# Over-time ticks are resolved by the engine, once per tick, from the source.
+	var dot :=make.call(EffectDefinition.Kind.PERIODIC_DAMAGE, EffectDefinition.Scaling.HEALING, 30) as EffectDefinition
+	dot.id = &"foundation:effect/scaling_test_dot"
+	dot.duration = 2
+	dot.roll_scope = EffectDefinition.RollScope.PERIODIC_TICK
+	dot.executor = preload("res://src/domain/battle/periodic_effect_executor.gd")
+	strike.effects = [dot]
+	var wait_effect := make.call(EffectDefinition.Kind.ENERGY, EffectDefinition.Scaling.NONE, 0) as EffectDefinition
+	wait_effect.id = &"foundation:effect/scaling_test_wait"
+	wait_effect.target_scope = EffectDefinition.TargetScope.ACTOR
+	wait_effect.phase = EffectDefinition.Phase.BEFORE_ACCURACY
+	wait_effect.executor = preload("res://src/domain/battle/energy_effect_executor.gd")
+	var wait_move := MoveDefinition.new()
+	wait_move.id = &"foundation:move/scaling_test_wait/tier1"
+	wait_move.display_name = "Scaling test wait"
+	wait_move.family_id = &"foundation:move_family/scaling_test_wait"
+	wait_move.type_id = &"base:type/none"
+	wait_move.energy_cost = 0
+	wait_move.target_side = MoveDefinition.TargetSide.SELF
+	wait_move.effects = [wait_effect]
+	pack.definitions.append(wait_move)
+	var fixture_errors := catalog.rebuild_index()
+	_expect(fixture_errors.is_empty(), "periodic scaling fixture must form valid content: %s" % ", ".join(fixture_errors))
+	var setup := SampleFactory.battle_setup()
+	setup.combatants[0].level = 10
+	setup.combatants[0].attack = 1000
+	setup.combatants[0].healing = 250
+	setup.combatants[1].max_health = 200
+	setup.combatants[1].health = 200
+	setup.combatants[1].move_ids = [wait_move.id]
+	var engine := BattleEngine.new()
+	engine.start(setup, catalog, SampleFactory.build_rules(), BattleRng.new(4))
+	var decision := engine.get_decision()
+	engine.submit(BattleCommand.new(StringName(decision.actor_id), BattleCommand.Kind.USE_MOVE, strike.id, [&"enemy-1"], int(decision.revision)))
+	decision = engine.get_decision()
+	engine.submit(BattleCommand.new(StringName(decision.actor_id), BattleCommand.Kind.USE_MOVE, wait_move.id, [&"enemy-1"], int(decision.revision)))
+	var enemy: Dictionary = engine.snapshot().state.combatants.filter(func(state): return state.instance_id == "enemy-1")[0]
+	_expect(enemy.health == 180, "an over-time damage tick set to scale with Healing must use the source's Healing (20), not Attack (80)")
 
 func _test_derived_health_and_energy_maxima() -> void:
 	var catalog := SampleFactory.build_catalog()

@@ -128,6 +128,9 @@ func show_move(move: MoveDefinition, badge: Texture2D = null) -> void:
 				amount_text += " on self"
 		elif effect.kind == EffectDefinition.Kind.HEALTH_PERCENT_DAMAGE:
 			amount_text = "-%d%%%s" % [absi(effect.amount), " on self" if effect.target_scope == EffectDefinition.TargetScope.ACTOR else ""]
+		elif effect.scaling in [EffectDefinition.Scaling.HEALTH_STAT_PERCENT, EffectDefinition.Scaling.ENERGY_STAT_PERCENT]:
+			# Mod effects may base an amount on the user's own maximum (EffectScaling).
+			amount_text += "%% of user's max %s" % ("Health" if effect.scaling == EffectDefinition.Scaling.HEALTH_STAT_PERCENT else "Energy")
 		if effect.duration > 0 and effect.kind in [EffectDefinition.Kind.PERIODIC_DAMAGE, EffectDefinition.Kind.PERIODIC_HEAL]:
 			amount_text += " over %d turns" % effect.duration
 		var value_color := "#ff7133" if effect.kind in [EffectDefinition.Kind.DAMAGE, EffectDefinition.Kind.PERIODIC_DAMAGE, EffectDefinition.Kind.SELF_DAMAGE, EffectDefinition.Kind.HEALTH_PERCENT_DAMAGE] or effect.amount < 0 else "#82de76"
