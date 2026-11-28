@@ -52,11 +52,17 @@ func _check_workshop_overrides(example: Dictionary) -> void:
 	var imported := UserModRepository.import_image("frost_pack", image, "workshop_override")
 	_check(imported.ok, "Import an icon and sprite fixture")
 	if not imported.ok: return
+	image.fill_rect(Rect2i(20, 12, 80, 48), Color.DEEP_SKY_BLUE)
+	var shiny_png := UserModRepository.import_image("frost_pack", image, "workshop_override.shiny")
+	_check(shiny_png.ok, "Import separate shiny art")
+	if not shiny_png.ok: return
 	var first: Dictionary = authored.moves[0].tiers[0]
 	first.merge({"name": "Ice Spray", "energy_cost": 250, "visual_mode": "simultaneous"}, true)
 	authored.moves[0]["icon"] = imported.path
 	authored.minions[0]["pedia_position"] = 1
 	authored.minions[0]["sprite"] = {"file": imported.path, "battle_scale": 1.5}
+	authored.minions[0]["shiny"] = {"mode": "art", "file": shiny_png.path}
+	authored.minions[1]["shiny"] = {"mode": "recolor", "hue_shift": 0.23, "neutral_tint": 0.4}
 	authored.types[0]["badge"] = imported.path
 	var activated := UserModRepository.write(authored)
 	if activated.ok: activated = UserModService.activate(catalog, [{"id": "frost_pack"}])
@@ -72,6 +78,14 @@ func _check_workshop_overrides(example: Dictionary) -> void:
 		var presentation := catalog.get_definition(minion.presentation_id) as MinionPresentationDefinition
 		var sprite := load(UserModAssets.MINION_ART % presentation.legacy_sprite_name) as Texture2D
 		_check(sprite.get_size() == Vector2(120, 72), "Imported minion sprite fits visible art and applies battle scale")
+		var shiny := MinionPaletteService.shiny_texture(minion, sprite)
+		_check(shiny != sprite and shiny.get_size() == sprite.get_size() and shiny.get_image().get_pixel(60, 36) == Color.DEEP_SKY_BLUE, "Shiny art installs separately at the same scale")
+		_check(MinionPaletteService.make_material(minion.id, catalog) == null, "Imported shiny art is shown without a palette over it")
+		var evolution := catalog.get_definition(minion.evolution_id) as MinionDefinition
+		var palette := MinionPaletteService.make_material(evolution.id, catalog, minion.id)
+		_check(is_equal_approx(float(palette.get_shader_parameter("hue_shift")), 0.23) and is_equal_approx(float(palette.get_shader_parameter("neutral_tint_strength")), 0.4), "A shiny evolution uses its own authored recolor")
+		var bundle := UserModRepository.decode_code(UserModRepository.export_code("frost_pack").code)
+		_check(bundle.ok and bundle.manifest.minions[0].shiny.file == shiny_png.path and bundle.files.has(shiny_png.path), "Sharing includes shiny artwork and its manifest entry")
 		_check(SourceMenuArt.texture("menus_minionType_frost").get_size() == SourceMenuArt.texture("menus_minionType_fire").get_size(), "Imported type badge fits the roster frame")
 		var dex := CampaignMinionPediaView.new()
 		root.add_child(dex)
@@ -135,6 +149,11 @@ func _check_activation() -> void:
 	_check(tiger_sprite != null and tiger_sprite.get_image().get_pixelv(Vector2i(tiger_sprite.get_size() / 2)) != (load(sprite_path) as Texture2D).get_image().get_pixelv(Vector2i(tiger_sprite.get_size() / 2)), "Sprite is recolored")
 	var badge := SourceMenuArt.texture("menus_minionType_frost")
 	_check(badge != null and badge.get_size() == SourceMenuArt.texture("menus_minionType_fire").get_size(), "Generated type badge matches the recovered badge size")
+	if badge != null:
+		var plate := badge.get_image()
+		_check(plate.get_pixel(1, 1).a == 0.0 and plate.get_pixel(39, 2) == Color8(25, 30, 37), "Generated roster badge uses the recovered round corners and rim")
+	var tooltip := SourceMenuArt.texture("moveDescription_type_frost").get_image()
+	_check(tooltip.get_pixel(2, 10).a < tooltip.get_pixel(52, 10).a and tooltip.get_pixel(52, 10).a < tooltip.get_pixel(100, 10).a, "Generated tooltip follows the recovered fade")
 	_check(String(catalog.content_version).begins_with(base_version + UserModService.VERSION_SEPARATOR), "Content version names the mod set")
 	_check(UserModService.activate(catalog, [{"id": "frost_pack"}]).ok and catalog.get_definition(&"frost_pack:minion/frostcub_1") == cub, "Re-activating the same set is a no-op")
 	var stale := UserModService.active_refs()

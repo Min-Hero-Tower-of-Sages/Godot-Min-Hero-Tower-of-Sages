@@ -158,12 +158,20 @@ Transparent margins on imported sprites are trimmed for battle placement.
 The **Minion-pedia** card accepts a one-based list position. Use 0 for default
 ordering.
 
+Under **Create → Minions → Shiny appearance**, compare the normal and shiny
+sprites side by side. **Automatic** uses the evolution family's palette.
+**Recolor** adjusts hue, saturation, brightness and tint on gray tones.
+**Import shiny PNG** uses separate artwork at the minion's Battle scale.
+Each evolution stage has its own setting. Shiny artwork is shared with the
+mod and is used whenever the minion is shiny.
+
 In the move editor, **Animation** chooses the visual and **Icon → Import PNG**
 sets the move's icon separately. Icons are framed at 53 × 51 pixels. Each
 tier can have its own name and energy cost. **Animation timing** can play the
 visual on all targets together, on one target at a time, or once per team.
 Type art has separate **Roster badge** and **Move tooltip** import buttons.
-Each cropper uses the dimensions of its in-game slot.
+Each cropper uses the dimensions of its in-game slot. Generated badges use
+the original bevel and tooltip fade with lettering sized to fit the type name.
 
 ## Custom Floors
 

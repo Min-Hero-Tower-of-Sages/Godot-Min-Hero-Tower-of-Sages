@@ -11,12 +11,21 @@ var net: Node:
 var _status: Label
 var _choices: Array[Button] = []
 
+const TEAM_PANEL := preload("res://src/presentation/tournament_team_panel.gd")
+
+var _team_label: Label
+var _opponents: Array[int] = []
+
 func configure(opponents: Array[int]) -> void:
-	var height := 170.0 + 46.0 * maxf(1.0, float(opponents.size()))
+	_opponents = opponents
+	var height := 222.0 + 46.0 * maxf(1.0, float(opponents.size()))
 	var panel := MultiplayerUi.modal(self, Vector2(360.0, height))
 	MultiplayerUi.title(panel, "Arena", Vector2(20.0, 12.0), 320.0)
 	MultiplayerUi.label(panel, "Who do you want to battle? Both teams start fully healed, and nothing you win or lose here affects your campaign.", Vector2(20.0, 44.0), Vector2(320.0, 54.0), 13, MultiplayerUi.MUTED)
-	var y := 102.0
+	_team_label = MultiplayerUi.label(panel, "", Vector2(20.0, 100.0), Vector2(190.0, 40.0), 13, MultiplayerUi.GOLD)
+	MultiplayerUi.button(panel, "Tournament team…", Vector2(212.0, 102.0), Vector2(128.0, 34.0), _open_team_panel, 14)
+	_update_team_label()
+	var y := 150.0
 	if opponents.is_empty():
 		MultiplayerUi.label(panel, "Nobody else is here yet.", Vector2(20.0, y + 8.0), Vector2(320.0, 26.0), 16)
 		y += 46.0
@@ -35,6 +44,25 @@ func configure(opponents: Array[int]) -> void:
 		if not choice.disabled:
 			choice.grab_focus.call_deferred()
 			break
+
+func _update_team_label() -> void:
+	var selection := TournamentTeam.load_selection()
+	if selection.is_empty():
+		_team_label.text = "Your team: campaign party"
+		return
+	var team := TournamentTeam.decode(String(selection.code), net.catalog()) if net != null and net.catalog() != null else {}
+	_team_label.text = "Tournament team: %s (%d)" % [String(team.get("name", "")) if team.get("ok", false) else "?", selection.get("picks", []).size()]
+
+func _open_team_panel() -> void:
+	if net == null or net.catalog() == null:
+		return
+	var team_panel: Control = TEAM_PANEL.new()
+	team_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(team_panel)
+	team_panel.configure(net.catalog())
+	team_panel.closed.connect(func() -> void:
+		team_panel.queue_free()
+		_update_team_label())
 
 func set_waiting(peer_id: int) -> void:
 	for choice in _choices:

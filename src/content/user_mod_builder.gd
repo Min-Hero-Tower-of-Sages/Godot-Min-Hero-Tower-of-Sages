@@ -10,7 +10,7 @@ const FORMAT_VERSION := 1
 const ID_PATTERN := "^[a-z][a-z0-9_]{1,31}$"
 const LOCAL_ID_PATTERN := "^[a-z0-9_]+$"
 const TEXT_FIELDS := ["id", "name", "version", "author", "description", "target", "attacker", "defender", "result", "based_on", "looks_like", "type", "evolves_into", "from", "file", "badge", "move_badge", "kind", "phase", "scaling", "roll", "removal", "stat", "target_side", "target_mode", "trainer_name", "first_visit_text", "repeat_text", "after_win_text", "mode", "target_room_id", "target_spawn_id", "encounter_id", "text", "locked_text", "add", "icon", "visual_mode"]
-const NUMBER_FIELDS := ["format", "energy_cost", "cooldown", "charge", "exhaust", "accuracy", "target_count", "enemy_target_count", "ally_target_count", "amount", "random_bonus", "chance", "duration", "health", "energy", "attack", "healing", "speed", "xp_rate", "gem_slots", "locked_gem_slots", "evolution_level", "hue_shift", "saturation", "value", "money", "level", "floor", "weight", "transition_id", "required_floor_keys", "required_eggery_keys", "column", "row", "x", "y", "index", "x_scale", "y_scale", "rotation", "pedia_position", "battle_scale"]
+const NUMBER_FIELDS := ["format", "energy_cost", "cooldown", "charge", "exhaust", "accuracy", "target_count", "enemy_target_count", "ally_target_count", "amount", "random_bonus", "chance", "duration", "health", "energy", "attack", "healing", "speed", "xp_rate", "gem_slots", "locked_gem_slots", "evolution_level", "hue_shift", "saturation", "value", "neutral_tint", "money", "level", "floor", "weight", "transition_id", "required_floor_keys", "required_eggery_keys", "column", "row", "x", "y", "index", "x_scale", "y_scale", "rotation", "pedia_position", "battle_scale"]
 const BOOL_FIELDS := ["passive", "global_passive", "hit_each_target", "random_targets", "only_self", "type_effectiveness", "can_critical", "blocked_by_shield", "remove"]
 const STAT_FIELDS := {"health": "base_health", "energy": "base_energy", "attack": "base_attack", "healing": "base_healing", "speed": "base_speed"}
 const SECTIONS := ["types", "type_chart", "moves", "talent_trees", "minions", "minion_patches", "move_patches", "trainers", "hatchery", "rooms", "floors"]
@@ -150,7 +150,7 @@ static func _shape_errors(record: Dictionary, context: String) -> PackedStringAr
 			problems.append("%s must be a number" % field)
 		elif key in BOOL_FIELDS and not value is bool:
 			problems.append("%s must be true or false" % field)
-		elif key in ["stats", "sprite", "set"]:
+		elif key in ["stats", "sprite", "shiny", "set"]:
 			if not value is Dictionary: problems.append("%s must be an object" % field)
 		elif key in SECTIONS + ["tiers", "effects", "team", "entries", "exits", "interactions", "initial_moves", "specialization_moves", "talent_trees", "moves", "weights", "candidates", "nodes", "requires", "spawns", "objects", "features"]:
 			if not value is Array: problems.append("%s must be a list" % field)
@@ -542,6 +542,7 @@ func _add_minion(record: Variant):
 	# unless the mod says so.
 	minion.evolution_id = &""
 	minion.evolution_level = 999
+	minion.shiny_appearance = {}
 	pack.definitions.append(minion)
 	if not record.has("sprite"): record = record.merged({"sprite": {"from": String(based_on.id)}})
 	_apply_minion_fields(minion, record, false)
@@ -588,6 +589,31 @@ func _apply_minion_fields(minion: MinionDefinition, record: Dictionary, editing:
 		_put(minion, &"evolution_id", StringName(target), editing)
 		_put(minion, &"evolution_level", _int(record, "evolution_level", 2, 99, 30) if not target.is_empty() else 999, editing)
 	if record.has("sprite"): _apply_sprite(minion, record.sprite, editing)
+	if record.has("shiny"): _apply_shiny(minion, record, editing)
+
+func _apply_shiny(minion: MinionDefinition, record: Dictionary, editing: bool) -> void:
+	var shiny: Dictionary = record.shiny
+	var appearance: Dictionary = {}
+	match String(shiny.get("mode", "automatic")):
+		"automatic":
+			pass
+		"recolor":
+			appearance = {"palette": MinionPaletteService.custom_palette_parameters(shiny)}
+		"art":
+			var file := String(shiny.get("file", ""))
+			if not UserModRepository.valid_sprite_path(file):
+				_fail("%s shiny art must use a PNG inside the mod's sprites folder" % minion.id)
+				return
+			var virtual_name := "usermod_%s_%s.shiny" % [mod_id, String(minion.id).get_file()]
+			sprite_requests[virtual_name] = {
+				"file": file,
+				"battle_scale": clampf(float(record.get("sprite", {}).get("battle_scale", 1.0)), 0.25, 3.0),
+			}
+			appearance = {"sprite_name": virtual_name}
+		_:
+			_fail("%s shiny appearance must be automatic, recolor, or art" % minion.id)
+			return
+	_put(minion, &"shiny_appearance", appearance, editing)
 
 ## Evolution may point at a minion declared later in the same mod.
 func _declared_minion(id: String) -> bool:

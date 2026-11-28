@@ -632,6 +632,9 @@ func _present_evolution(run_id: int, owned: OwnedMinionState, old_definition: Mi
 		return false
 	var old_texture := _presentation_texture(old_definition, catalog)
 	var new_texture := _presentation_texture(new_definition, catalog)
+	if owned.is_shiny:
+		old_texture = MinionPaletteService.shiny_texture(old_definition, old_texture)
+		new_texture = MinionPaletteService.shiny_texture(new_definition, new_texture)
 	if old_texture == null or new_texture == null:
 		push_error("Evolution art is missing for %s -> %s" % [old_definition.id, new_definition.id])
 		return false
@@ -647,9 +650,10 @@ func _present_evolution(run_id: int, owned: OwnedMinionState, old_definition: Mi
 	var message := panel.get_node("Message") as Label
 	var close_button := panel.get_node("CloseButton") as TextureButton
 	if owned.is_shiny:
-		var shiny_material := MinionPaletteService.make_material_for_owned(owned, catalog)
-		old_sprite.material = shiny_material
-		new_sprite.material = shiny_material
+		var saved_line := owned.shiny_line_id
+		if saved_line.is_empty(): saved_line = MinionPaletteService.line_id(old_definition.id, catalog)
+		old_sprite.material = MinionPaletteService.make_material(old_definition.id, catalog, saved_line)
+		new_sprite.material = MinionPaletteService.make_material(new_definition.id, catalog, saved_line)
 		var shiny_label := _modal_label("SHINY", Vector2(264.0, 42.0), Vector2(72.0, 20.0), 11, Color.hex(0xffd86fff), HORIZONTAL_ALIGNMENT_RIGHT)
 		panel.add_child(shiny_label)
 	# Use one timeline for the delays, motion and sounds. Mixing wall-clock

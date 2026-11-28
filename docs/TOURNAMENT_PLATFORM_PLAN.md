@@ -22,8 +22,18 @@ ruleset/team-code readers and the in-game Tournament Mode.
 question kinds including minion bans, move tier caps and **availability with write-in dates**
 (weekends suggested by default, the date with the most "Yes" wins), live public results, admin editor
 with Tournament rules / Ban list / Schedule presets, Discord webhook outbox, light Minion-pedia.
-Its `docs/DEPLOY.md` covers cPanel. Next: deploy, then Phase 2 (team builder; the talent validator
-port must pass `golden.json`'s talent builds).
+Its `docs/DEPLOY.md` covers cPanel. Deployed to https://min-hero.angelfirela.dev on 2026-11-27.
+
+**Progress (2026-11-27, later):** Phases 2–4 built and tested locally (not deployed yet).
+Team builder with the game's skill-tree layout and exported in-game move tooltips; talent rules
+ported to TypeScript and PHP, both agreeing with all 1 125 golden builds (the game counts a
+starting move inside a tree and a move shared by two trees as owned ranks, so a build is a set of
+known moves, not per-node ranks). Tournaments with all five formats, byes, check-in, reports,
+admin tools and Discord pings (full simulations pass). Game side: `TournamentTeam` (MHT1 codes,
+Arena "Tournament team…"), and Tournament Mode (title screen **Tournaments**, account link on
+`/link`, hidden picks, `TournamentRelay` carrying lockstep commands over HTTPS; an end-to-end test
+plays a full battle through the relay with every state check verified). See docs/TOURNAMENTS.md.
+Still open: engine support for the speed tiebreak variants (incl. per-tie rock paper scissors).
 
 ---
 
@@ -210,7 +220,7 @@ only to ties between opposing minions:
 | `seeded_battle` | Current behaviour, one seeded coin per battle (`tie_first_team`). Slot order still applies first. |
 | `seeded_battle_no_slot` | One seeded coin per battle, decided before slot order, so the coin really settles cross-team ties. |
 | `seeded_per_tie` | A fresh seeded roll for every tied pair each round (derived from seed + round + IDs, so it never consumes the battle RNG). |
-| `rock_paper_scissors` | Before game 1, both players commit R/P/S to the server, which reveals both once locked (repeat on a draw). The winner's team wins every tie in that game. |
+| `rock_paper_scissors` | **Every time** a speed tie happens, the battle pauses and both players commit R/P/S to the server, which reveals both once locked (repeat on a draw). The winner's minion acts first; the result is recorded as a command so replays reproduce it. |
 | `random_stat` | The seed picks one other stat (health / energy / attack / healing) per battle; the tied minion with the higher value goes first; equal again → seeded coin. |
 | `alternate` | Ties alternate between teams each time one occurs (first one by seeded coin). |
 | `higher_seed` | The player with the better bracket seed / standing wins ties (deterministic, rewards earlier results). |
@@ -247,7 +257,7 @@ New title-screen entry **Tournaments** (and in the Multiplayer panel):
 3. **Match lobby** (both players present, "Ready" + check-in timer; the server marks no-shows).
 4. **Team preview**: the opponent's 8 species (public) → each player picks 5 (and bans if the format
    has them). Picks are sent to the server and **revealed only when both are locked**. With the
-   `rock_paper_scissors` speed tiebreak, the R/P/S throw is committed in the same step.
+   `rock_paper_scissors` speed tiebreak, each tie during the battle triggers a commit/reveal throw.
 5. **Battle**: the server returns the spec `{seed, rules, both locked builds}`. Each client builds
    combatants from the *builds* via a new `TournamentTeamBuilder` (not from client-sent stats like
    the current arena's `provide_pvp_team`). Battle role `tournament` in `main.gd` behaves like

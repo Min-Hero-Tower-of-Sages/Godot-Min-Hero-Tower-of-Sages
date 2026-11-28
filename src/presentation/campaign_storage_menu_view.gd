@@ -144,6 +144,8 @@ func _build_grid() -> void:
 		var presentation := _presentation_for(owned)
 		var icon_texture := _minion_texture(presentation)
 		if icon_texture == null: icon_texture = MinionPaletteService.texture_for_definition(owned.definition_id)
+		if owned.is_shiny:
+			icon_texture = MinionPaletteService.shiny_texture(_session.catalog.get_definition(owned.definition_id) as MinionDefinition, icon_texture)
 		if icon_texture == null:
 			continue
 		var host := Control.new()

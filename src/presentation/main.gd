@@ -178,6 +178,9 @@ var _move_hint_tween: Tween
 ## minions, listed in net_spec.actor_controllers).
 var net_role: StringName = &""
 var net_spec: Dictionary = {}
+## Tournament Mode: a TournamentRelay standing in for NetSession, relaying the
+## lockstep commands through the Min Hero Hub website instead of ENet.
+var hub_relay: Node = null
 var _local_teams: Array = [0]
 ## Extra spec fields the battler publishes (double battle partner, names).
 var _net_extras: Dictionary = {}
@@ -305,7 +308,7 @@ func begin_campaign_battle() -> void:
 
 ## Start a battle published by another player (spectating, or an arena fight).
 func begin_network_battle(spec: Dictionary) -> void:
-	var net: Node = get_node_or_null("/root/NetSession")
+	var net: Node = hub_relay if hub_relay != null else get_node_or_null("/root/NetSession")
 	net_spec = spec.duplicate(true)
 	_double_teams = spec.get("double_teams", [])
 	_local_teams.clear()
@@ -437,6 +440,8 @@ func _connect_network_battle(net: Node) -> void:
 	_net_command_queue.append_array(net.buffered_battle_commands(String(net_spec.get("key", ""))))
 
 func _net() -> Node:
+	if hub_relay != null:
+		return hub_relay
 	var net: Node = get_node_or_null("/root/NetSession")
 	return net if net != null and net.is_active() else null
 
@@ -3601,6 +3606,8 @@ func _show_ally_result(result) -> void:
 func _show_network_result(result) -> void:
 	var winner := int(result.winning_team)
 	var winner_name := _network_player_name(winner)
+	if hub_relay != null and hub_relay.has_method("report_battle_result"):
+		hub_relay.report_battle_result(String(net_spec.get("key", "")), winner, String(result.reason), _recording.duplicate(true))
 	if net_role == &"pvp" and winner in _local_teams:
 		result_title.text = "You won!"
 	else:

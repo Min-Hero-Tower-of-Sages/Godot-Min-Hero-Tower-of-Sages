@@ -44,8 +44,27 @@ static func palette(definition_id: StringName, catalog: ContentCatalog = null) -
 		"value_scale": 1.0, "minimum_saturation": 0.12, "minimum_value": 0.10,
 	}}
 
-static func make_material(definition_id: StringName, catalog: ContentCatalog = null) -> ShaderMaterial:
-	return make_material_for_line(line_id(definition_id, catalog))
+static func custom_palette_parameters(shiny: Dictionary) -> Dictionary:
+	return {
+		"hue_shift": clampf(float(shiny.get("hue_shift", 0.5)), 0.0, 1.0),
+		"saturation_scale": clampf(float(shiny.get("saturation", 1.0)), 0.0, 2.0),
+		"value_scale": clampf(float(shiny.get("value", 1.0)), 0.0, 2.0),
+		"minimum_saturation": 0.02,
+		"neutral_tint_strength": clampf(float(shiny.get("neutral_tint", 0.0)), 0.0, 1.0),
+	}
+
+static func shiny_texture(definition: MinionDefinition, fallback: Texture2D) -> Texture2D:
+	var sprite_name := String(definition.shiny_appearance.get("sprite_name", "")) if definition != null else ""
+	var path := UserModAssets.MINION_ART % sprite_name
+	return load(path) as Texture2D if not sprite_name.is_empty() and ResourceLoader.exists(path) else fallback
+
+static func make_material(definition_id: StringName, catalog: ContentCatalog = null, saved_line: StringName = &"") -> ShaderMaterial:
+	var definition := catalog.get_definition(definition_id) as MinionDefinition if catalog != null else null
+	if definition != null:
+		if shiny_texture(definition, null) != null: return null
+		if definition.shiny_appearance.has("palette"):
+			return make_material_from_parameters(definition.shiny_appearance.palette)
+	return make_material_for_line(saved_line if not saved_line.is_empty() else line_id(definition_id, catalog))
 
 static func texture_for_definition(definition_id: StringName) -> Texture2D:
 	var data := registry()
@@ -56,12 +75,14 @@ static func texture_for_definition(definition_id: StringName) -> Texture2D:
 	return null
 
 static func make_material_for_owned(owned: OwnedMinionState, catalog: ContentCatalog = null) -> ShaderMaterial:
-	return make_material_for_line(owned.shiny_line_id if not owned.shiny_line_id.is_empty() else line_id(owned.definition_id, catalog))
+	return make_material(owned.definition_id, catalog, owned.shiny_line_id)
 
 static func make_material_for_line(root_id: StringName) -> ShaderMaterial:
+	return make_material_from_parameters(palette(root_id).parameters)
+
+static func make_material_from_parameters(parameters: Dictionary) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = SHADER
-	var selected := palette(root_id)
-	for parameter in selected.parameters:
-		material.set_shader_parameter(parameter, selected.parameters[parameter])
+	for parameter in parameters:
+		material.set_shader_parameter(parameter, parameters[parameter])
 	return material

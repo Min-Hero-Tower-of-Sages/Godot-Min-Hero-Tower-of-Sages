@@ -1020,7 +1020,10 @@ func _minion_form(form: ModWorkshopForm, record: Dictionary, is_patch: bool = fa
 			_changed()
 			_build_editor())
 		return
+	if not record.has("sprite"): record["sprite"] = {"from": String(record.get("based_on", ""))}
 	_sprite_section(form.card("Look"), record)
+	if not is_patch:
+		_shiny_section(form, record)
 
 ## "What this change does": every field that differs from the recovered minion,
 ## as old → new with a coloured delta for numbers. Rebuilt live as fields change.
@@ -1212,6 +1215,84 @@ func _sprite_preview(sprite: Dictionary) -> Texture2D:
 	UserModAssets.recolor(image, float(sprite.get("hue_shift", 0.0)), float(sprite.get("saturation", 1.0)), float(sprite.get("value", 1.0)))
 	return ImageTexture.create_from_image(image)
 
+func _shiny_section(parent: ModWorkshopForm, record: Dictionary) -> void:
+	var form := parent.card("Shiny appearance")
+	var id := String(record.id)
+	var shiny: Dictionary = record.get("shiny", {"mode": "automatic"})
+	form.note("This appearance is used when this minion is shiny. Set it separately for each evolution stage.")
+	var previews := form.row("Preview")
+	var pictures: Array[TextureRect] = []
+	for label in ["Normal", "Shiny"]:
+		var column := VBoxContainer.new()
+		previews.add_child(column)
+		var caption := _label(label, 12, ModWorkshopForm.MUTED, column)
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		pictures.append(ModWorkshopForm.picture(null, Vector2(83, 83), column))
+	var normal := pictures[0]
+	var variant := pictures[1]
+	var actions := HFlowContainer.new()
+	form.add_child(actions)
+	var recolor := ModWorkshopForm.new()
+	recolor.label_width = form.label_width
+	var state := form.note("")
+	var refresh := func() -> void:
+		normal.texture = _minion_texture(id)
+		variant.texture = normal.texture
+		variant.material = null
+		recolor.visible = shiny.get("mode") == "recolor"
+		match String(shiny.get("mode", "automatic")):
+			"art":
+				var file := String(shiny.get("file", ""))
+				var picture := UserModAssets.read_image(_mod_id, file)
+				if picture != null:
+					var visible := picture.get_used_rect()
+					if visible.has_area(): picture = picture.get_region(visible)
+					variant.texture = ImageTexture.create_from_image(picture)
+				state.text = "Custom PNG · %s" % file.get_file() if picture != null else "The shiny PNG is missing."
+			"recolor":
+				variant.material = MinionPaletteService.make_material_from_parameters(MinionPaletteService.custom_palette_parameters(shiny))
+				state.text = "Recolor · follows the minion’s normal artwork"
+			_:
+				variant.material = MinionPaletteService.make_material_for_line(_shiny_preview_line(id))
+				state.text = "Automatic · uses the evolution family’s shiny palette"
+	var select := func(mode: String) -> void:
+		shiny["mode"] = mode
+		record["shiny"] = shiny
+		_changed()
+		refresh.call()
+	form.button("Automatic", select.bind("automatic"), actions)
+	form.button("Recolor", select.bind("recolor"), actions)
+	form.button("Import shiny PNG…", func() -> void:
+		_pick_file("Choose a shiny minion image", ["*.png ; PNG image"], func(path: String) -> void:
+			_crop_picture(path, "Frame your shiny minion", 1.0, Vector2i.ZERO, func(picture: Image) -> void:
+				var filename := "%s_%s.shiny" % [id.get_file().left(24), id.sha256_text().left(8)]
+				var imported := UserModRepository.import_image(_mod_id, picture, filename)
+				if not imported.ok: return show_message(imported.message)
+				shiny["file"] = imported.path
+				select.call("art"))), actions)
+	form.add_child(recolor)
+	recolor.slider("Hue shift", shiny, "hue_shift", 0.0, 1.0, 0.5)
+	recolor.slider("Saturation", shiny, "saturation", 0.0, 2.0, 1.0)
+	recolor.slider("Brightness", shiny, "value", 0.0, 2.0, 1.0)
+	recolor.slider("Tint gray tones", shiny, "neutral_tint", 0.0, 1.0, 0.0)
+	recolor.changed.connect(_changed)
+	recolor.changed.connect(refresh)
+	parent.changed.connect(refresh)
+	refresh.call()
+
+func _shiny_preview_line(id: String) -> StringName:
+	var parents: Dictionary = {}
+	for minion in _manifest.get("minions", []):
+		var next := String(minion.get("evolves_into", ""))
+		if not next.is_empty() and not parents.has(next): parents[next] = String(minion.id)
+	var current := id
+	var visited: Dictionary = {}
+	while parents.has(current):
+		if visited.has(current): return StringName(id)
+		visited[current] = true
+		current = parents[current]
+	return MinionPaletteService.line_id(StringName(current), catalog)
+
 # --- Pictures --------------------------------------------------------------------
 
 ## A minion's battle art: this mod's own (recoloured or imported) or recovered.
@@ -1246,7 +1327,7 @@ func _type_badge_controls(form: ModWorkshopForm, record: Dictionary, field: Stri
 				_build_editor())), row)
 	upload.tooltip_text = "In-game artwork size %d × %d pixels" % [native_size.x, native_size.y]
 	if not String(record.get(field, "")).is_empty():
-		_button("Use drawn badge", func() -> void:
+		_button("Use game-style badge", func() -> void:
 			record.erase(field)
 			_texture_cache.clear()
 			_changed()
@@ -1785,6 +1866,10 @@ func _type_form(form: ModWorkshopForm, record: Dictionary) -> void:
 	identity.text("Description", record, "description", 300, true)
 	_type_badge_controls(identity, record, "badge", "Roster badge", "menus_minionType_fire", Vector2i(80, 20))
 	_type_badge_controls(identity, record, "move_badge", "Move tooltip", "moveDescription_type_fire", Vector2i(110, 20))
+	var tooltip_badge := ModWorkshopForm.picture(null, Vector2(128, 25), identity.row("Tooltip preview"))
+	var refresh_tooltip := func() -> void: tooltip_badge.texture = _type_badge(String(record.id), true)
+	identity.changed.connect(refresh_tooltip)
+	refresh_tooltip.call()
 	var types: Array = []
 	for entry in _entries("minion_type"):
 		if String(entry.id) != String(record.id): types.append(entry)

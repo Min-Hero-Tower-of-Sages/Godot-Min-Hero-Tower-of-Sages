@@ -46,6 +46,7 @@ and Flash challenge rules are listed separately below.
 | Addition | What it provides |
 | --- | --- |
 | **[Multiplayer](docs/MULTIPLAYER.md)** | Co-op exploration, Follow me mode, a versus tower race, duo double battles, spectating and lobby arena challenges. Host from the in-game Multiplayer panel; join from the title screen. LAN play uses the host's address; internet play needs the host's UDP port reachable. |
+| **[Tournaments](docs/TOURNAMENTS.md)** | Link your Min Hero Hub account from **Tournaments** on the title screen, lock hidden picks and play scheduled matches. The multiplayer Arena can also load tournament team codes. |
 | **[Battle replays](docs/BATTLE_REPLAYS.md)** | Automatic battle recording, saved favorites, playback at ×1/×2/×4 and share codes. Open Battle replays from the title screen or in-game menu. |
 | **Battle information viewer** | Click one of your minions' health bars during a battle to inspect its current stats, buffs/debuffs, armor, conditions, effects and cooldowns. Enemy stats stay hidden. |
 | **[Type Guide and matchup hints](docs/TYPE_GUIDE.md)** | Damage/healing type reference from battle or Minion-pedia, plus compact effectiveness badges on legal targets. Press T during a battle decision; toggle previews in Settings → Type Hints. |
@@ -56,7 +57,7 @@ and Flash challenge rules are listed separately below.
 | **[Skill Gems and Random Forge](docs/SKILL_GEMS.md)** | Optional gems that grant active or passive skills while equipped. Rare field finds, Hard Mode map/extra-sage rewards, and color-based crafting after Talo. Non-elemental recipes include stats, armor, reflection and Taunt/Torment. |
 | **[Gem Affinity](docs/GEM_AFFINITY.md)** | Optional 20% bonus to gem contributions matching a minion's affinity stat, with corrected Energy gem scaling. Enable or disable it in Gameplay Tweaks on a new or existing save. |
 | **[Piercing Over-Time](docs/COMBAT_RESOLUTION.md#recovered-periodic-lifecycle)** | Optional rule where damage and healing over time ignore minion types, so a Burn hurts fire minions for full damage. Direct hits still use types. Off by default, matching the original game. Enable or disable it in Gameplay Tweaks. |
-| **[Shinies](docs/SHINY_PALETTES.md)** | Optional 1-in-512 chance for newly obtained minions. Programmatic color palettes are consistent across each evolution line and persist through saving and evolution. Cosmetic only. |
+| **[Shinies](docs/SHINY_PALETTES.md)** | Optional 1-in-512 chance for newly obtained minions. Shiny status persists through saves and evolution. Create custom shiny palettes or import per-stage artwork in the Mod Workshop. |
 | **[Move Trees](docs/BEHAVIOR_EXCEPTIONS.md)** | Optional talents for recovered unused skills: Martyr for Holymantis/Foramare and Righteous Fate for Arkvian/Arkclaw. They use normal talent points. |
 | **Starter Eggs** | Optional Ticub and Zapig acquisition in the Floor 1-1 hatchery, also in Hard Mode, with a 10% chance each. These acquisitions use normal shiny rolls. |
 | **[Gated debug tools](docs/DEBUG_MODE.md)** | Enable the Debug Mode mod to expose Settings tools for unlimited money/stars, full keys, level-60 party members and guaranteed new shinies. A separate action makes current party/storage minions shiny. |

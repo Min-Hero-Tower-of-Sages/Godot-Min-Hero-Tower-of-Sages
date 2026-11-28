@@ -1,0 +1,129 @@
+{
+	"code": "MHT1-eyJ2IjoxLCJjIjoiMS42LjEiLCJuIjoiV2ViIGZpeHR1cmUiLCJtIjpbWyJiYXNlOm1pbmlvbi9hbnRlYXRlcl8xIiwiYXR0YWNrIiwiMDAwNTAzMDQwYzA5MDYwYTBmMGIwZzE1MTYxNzFnMGswaCJdLFsiYmFzZTptaW5pb24vZ3Jhc3NzbmFrZV8xIiwic3BlZWQiLCIwMjE3MTQxODE1MWQxOTFiMWEwZjBnMHAxNjBuMGgxYzBkIl0sWyJiYXNlOm1pbmlvbi9nb29fMiIsIiIsIjAyMWExYjE3MTgxOTFjMWQxZTFmMWswODAzMDYxZzA0MGEiXSxbImJhc2U6bWluaW9uL2FybWFkaWxsb18xIiwiaGVhbHRoIiwiMDEwbTBuMGswczB0MHUwcDBxMG8wbDA1MTYwcjEzMHYxNyJdLFsiYmFzZTptaW5pb24vYmF0ZGVtb25fMSIsImhlYWxpbmciLCIwMDA2MDcwMzBlMGYwODBkMGcwazBoMG8xYTBpMWIwajBsIl1dfQ",
+	"note": "Encoded like min-hero-hub web/src/lib/talents.ts encodeTeam (catalog 1.6.1); builds are the game golden builds.",
+	"bonuses": [
+		"attack",
+		"speed",
+		"",
+		"health",
+		"healing"
+	],
+	"builds": [
+		{
+			"minion": "base:minion/anteater_1",
+			"learned": [
+				"base:move/claw/tier1",
+				"base:move/twin_missile/tier1",
+				"base:move/cog_fallout/tier1",
+				"base:move/download/tier1",
+				"base:move/download/tier2",
+				"base:move/vicious/tier1",
+				"base:move/download/tier3",
+				"base:move/cog_fallout/tier2",
+				"base:move/download/tier4",
+				"base:move/download/tier5",
+				"base:move/cog_fallout/tier3",
+				"base:move/twin_missile/tier3",
+				"base:move/crush/tier1",
+				"base:move/crush/tier2",
+				"base:move/crush/tier3",
+				"base:move/tire/tier1",
+				"base:move/spike/tier1",
+				"base:move/twin_missile/tier4"
+			]
+		},
+		{
+			"minion": "base:minion/grasssnake_1",
+			"learned": [
+				"base:move/poison_tooth/tier1",
+				"base:move/razor_vine/tier1",
+				"base:move/tackle/tier2",
+				"base:move/poison_tooth/tier2",
+				"base:move/spike/tier1",
+				"base:move/poison_tooth/tier3",
+				"base:move/spike/tier2",
+				"base:move/poison_tooth/tier5",
+				"base:move/invigorate/tier1",
+				"base:move/mirror_skin/tier1",
+				"base:move/invigorate/tier2",
+				"base:move/concentration/tier1",
+				"base:move/concentration/tier2",
+				"base:move/crush/tier1",
+				"base:move/spike/tier3",
+				"base:move/peck/tier1",
+				"base:move/concentration/tier3",
+				"base:move/mirror_skin/tier2",
+				"base:move/razor_vine/tier2"
+			]
+		},
+		{
+			"minion": "base:minion/goo_2",
+			"learned": [
+				"base:move/tackle/tier1",
+				"base:move/slow/tier1",
+				"base:move/crush/tier1",
+				"base:move/crush/tier2",
+				"base:move/mud_blast/tier1",
+				"base:move/mud_blast/tier2",
+				"base:move/mud_blast/tier3",
+				"base:move/crush/tier3",
+				"base:move/tire/tier1",
+				"base:move/tire/tier2",
+				"base:move/tire/tier3",
+				"base:move/tire/tier4",
+				"base:move/haunt/tier1",
+				"base:move/forceful_heal/tier1",
+				"base:move/infes/tier1",
+				"base:move/mud_blast/tier4",
+				"base:move/forceful_heal/tier2",
+				"base:move/flesh_sacrifice/tier1"
+			]
+		},
+		{
+			"minion": "base:minion/armadillo_1",
+			"learned": [
+				"base:move/spike/tier1",
+				"base:move/taunt/tier2",
+				"base:move/rock_throw/tier1",
+				"base:move/rock_throw/tier2",
+				"base:move/overload/tier1",
+				"base:move/charge_pass/tier1",
+				"base:move/charge_pass/tier2",
+				"base:move/charge_pass/tier3",
+				"base:move/diamond_skin/tier1",
+				"base:move/diamond_skin/tier2",
+				"base:move/rock_throw/tier3",
+				"base:move/overload/tier2",
+				"base:move/mud_blast/tier1",
+				"base:move/tackle/tier1",
+				"base:move/overload/tier3",
+				"base:move/perseverance/tier1",
+				"base:move/diamond_skin/tier3",
+				"base:move/tackle/tier2"
+			]
+		},
+		{
+			"minion": "base:minion/batdemon_1",
+			"learned": [
+				"base:move/sear/tier2",
+				"base:move/fire_blast/tier1",
+				"base:move/burn/tier1",
+				"base:move/burn/tier2",
+				"base:move/fire_bash/tier1",
+				"base:move/sear/tier4",
+				"base:move/sear/tier5",
+				"base:move/burn/tier3",
+				"base:move/burn/tier5",
+				"base:move/inflame/tier1",
+				"base:move/fire_blast/tier4",
+				"base:move/inflame/tier2",
+				"base:move/fire_blast/tier5",
+				"base:move/tackle/tier2",
+				"base:move/inflame/tier3",
+				"base:move/tackle/tier3",
+				"base:move/inflame/tier4",
+				"base:move/intense_flame/tier1"
+			]
+		}
+	]
+}

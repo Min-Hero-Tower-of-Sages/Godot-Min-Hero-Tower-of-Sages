@@ -6,6 +6,7 @@ const FONT: Font = preload("res://content/base/fonts/BurbinCasual.ttf")
 const NEW_CAMPAIGN_INTRO := preload("res://src/presentation/source_new_campaign_intro.gd")
 const MULTIPLAYER_CONTROLLER := preload("res://src/application/multiplayer_shell_controller.gd")
 const BATTLE_HISTORY_CONTROLLER := preload("res://src/application/battle_history_controller.gd")
+const TOURNAMENT_MODE_CONTROLLER := preload("res://src/application/tournament_mode_controller.gd")
 const MOD_WORKSHOP_CONTROLLER := preload("res://src/application/mod_workshop_controller.gd")
 
 const TITLE_BACKGROUND := "res://content/base/art/source_symbols/1242_Utilities.SpriteHandler_mainMenu_titleScreen_background.png"
@@ -95,6 +96,7 @@ var party_swap_selected_storage := -1
 var party_manager_hint: Label
 var _multiplayer: MultiplayerShellController
 var _battle_history: BattleHistoryController
+var _tournaments: TournamentModeController
 var _mod_workshop: ModWorkshopController
 ## Resolved at runtime so this script compiles before autoloads exist.
 var net: Node:
@@ -120,6 +122,10 @@ func _ready() -> void:
 	_battle_history.name = "BattleHistory"
 	_battle_history.shell = self
 	add_child(_battle_history)
+	_tournaments = TOURNAMENT_MODE_CONTROLLER.new()
+	_tournaments.name = "TournamentMode"
+	_tournaments.shell = self
+	add_child(_tournaments)
 	_mod_workshop = MOD_WORKSHOP_CONTROLLER.new()
 	_mod_workshop.name = "ModWorkshopController"
 	_mod_workshop.shell = self
@@ -400,17 +406,20 @@ func _reveal_title_save_slots(screen: Control, immediate: bool) -> void:
 			_activate_save_card_later(card, 0.0)
 	# Below the save cards (they end at y 398) and above Credits (y 469),
 	# skinned with the save card's own stone art so they read as part of the list.
-	var join := _title_card_button(existing_slots, "Join a friend's game", Vector2(48.0, 412.0), Vector2(220.0, 42.0))
+	var join := _title_card_button(existing_slots, "Join a friend's game", Vector2(34.0, 412.0), Vector2(188.0, 42.0), 17)
 	join.name = "JoinMultiplayerButton"
 	join.pressed.connect(_multiplayer.show_join_view)
-	var replays := _title_card_button(existing_slots, "Battle replays", Vector2(276.0, 412.0), Vector2(174.0, 42.0))
+	var replays := _title_card_button(existing_slots, "Battle replays", Vector2(228.0, 412.0), Vector2(146.0, 42.0), 17)
 	replays.name = "BattleReplaysButton"
 	replays.pressed.connect(_battle_history.show_history.bind(false))
-	var workshop := _title_card_button(existing_slots, "Mod Workshop", Vector2(458.0, 412.0), Vector2(194.0, 42.0))
+	var tournaments := _title_card_button(existing_slots, "Tournaments", Vector2(380.0, 412.0), Vector2(140.0, 42.0), 17)
+	tournaments.name = "TournamentsButton"
+	tournaments.pressed.connect(_tournaments.show_view.bind(0))
+	var workshop := _title_card_button(existing_slots, "Mod Workshop", Vector2(526.0, 412.0), Vector2(140.0, 42.0), 17)
 	workshop.name = "ModWorkshopButton"
 	workshop.pressed.connect(_mod_workshop.show_workshop)
 	if not immediate:
-		for extra in [join, replays, workshop]:
+		for extra in [join, replays, tournaments, workshop]:
 			# Slides up after the last card, like the cards themselves.
 			var target: Vector2 = extra.position
 			extra.position = target + Vector2(0.0, 30.0)
@@ -435,7 +444,7 @@ func _show_flash_import(destination_slot: int = 0) -> void:
 	current_screen.add_child(view)
 
 ## A button drawn with the save card art (nine-sliced), in the cards' ink.
-func _title_card_button(parent: Control, text: String, at: Vector2, button_size: Vector2) -> Button:
+func _title_card_button(parent: Control, text: String, at: Vector2, button_size: Vector2, font_size: int = 19) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.position = at
@@ -443,7 +452,7 @@ func _title_card_button(parent: Control, text: String, at: Vector2, button_size:
 	button.focus_mode = Control.FOCUS_NONE
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.add_theme_font_override("font", FONT)
-	button.add_theme_font_size_override("font_size", 19)
+	button.add_theme_font_size_override("font_size", font_size)
 	var ink := Color8(69, 71, 116)
 	for state in ["font_color", "font_focus_color", "font_hover_color", "font_pressed_color"]:
 		button.add_theme_color_override(state, ink)
@@ -2498,6 +2507,7 @@ func _build_source_party_row(parent: Control, at: Vector2, owned: OwnedMinionSta
 			sprite_path = "res://content/base/art/battle/%s.png" % String(presentation.legacy_sprite_name)
 		var sprite := _load_texture(sprite_path)
 		if sprite == null: sprite = MinionPaletteService.texture_for_definition(owned.definition_id)
+		if owned.is_shiny: sprite = MinionPaletteService.shiny_texture(definition, sprite)
 		if sprite != null:
 			var mask_texture := SourceMenuArt.texture("menus_minionIcon_mask")
 			if mask_texture != null:

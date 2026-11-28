@@ -23,6 +23,7 @@ extends ContentDefinition
 @export_range(1, 999) var evolution_level: int = 999
 @export var pedia_position: int = 0 ## Optional 1-based position in the Minion-pedia.
 @export var presentation_id: StringName
+@export var shiny_appearance: Dictionary = {}
 
 func validation_errors() -> PackedStringArray:
 	var errors := super()

@@ -9,6 +9,7 @@ const MINION_ART := "res://content/base/art/battle/minions/%s.png"
 const FONT := preload("res://content/base/fonts/BurbinCasual.ttf")
 static var _textures: Array[Texture2D] = []
 static var _menu_overrides: Dictionary = {}
+static var _badge_font: FontVariation
 
 static func clear() -> void:
 	_textures.clear()
@@ -90,7 +91,7 @@ static func type_badge_image(mod_id: String, info: Dictionary, is_move: bool) ->
 	var image := read_image(mod_id, String(info.get(field, "")))
 	if image != null: return fit_image(image, dimensions)
 	var color: Color = info.color
-	return _badge(dimensions, color, String(info.name).to_upper(), is_move)
+	return _badge(symbol, dimensions, color, String(info.name).to_upper(), is_move)
 
 static func read_image(mod_id: String, relative: String) -> Image:
 	if relative.is_empty(): return null
@@ -132,31 +133,60 @@ static func _symbol_paths() -> Dictionary:
 		if parsed is Dictionary: _paths = parsed
 	return _paths
 
-static func _badge(dimensions: Vector2i, color: Color, text: String, fading: bool) -> Image:
-	var image := Image.create(dimensions.x, dimensions.y, false, Image.FORMAT_RGBA8)
-	var dark := color.darkened(0.55)
-	for y in dimensions.y:
-		var shade := color.lightened(0.25).lerp(color.darkened(0.2), float(y) / maxf(1.0, dimensions.y - 1.0))
-		for x in dimensions.x:
-			var alpha := 1.0 if not fading else clampf(float(x) / (dimensions.x * 0.55), 0.0, 1.0)
-			var border := x == 0 or y == 0 or x == dimensions.x - 1 or y == dimensions.y - 1
-			if not fading and border and (x == 0 or x == dimensions.x - 1) and (y == 0 or y == dimensions.y - 1): continue
-			image.set_pixel(x, y, Color(dark if border and not fading else shade, alpha))
-	var font_size := maxi(8, dimensions.y - 6)
+static func _badge(symbol: String, dimensions: Vector2i, color: Color, text: String, fading: bool) -> Image:
+	var image := _badge_plate(symbol, dimensions, color, fading)
+	var max_width := dimensions.x - (21.0 if fading else 14.0)
+	var font_size := 18 if fading else 19
 	var ink := _glyph_bounds(text, font_size)
-	while font_size > 5 and (ink.size.x > dimensions.x - 10 or ink.size.y > dimensions.y - 8):
+	while font_size > 7 and (ink.size.y > (10.0 if fading else 11.0) or ink.size.x * 0.72 > max_width):
 		font_size -= 1
 		ink = _glyph_bounds(text, font_size)
-	var left := dimensions.x - ink.size.x - 6.0 if fading else (dimensions.x - ink.size.x) * 0.5
-	var origin := Vector2(left, (dimensions.y - ink.size.y) * 0.5) - ink.position
-	for offset in [Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1), Vector2(0, 1), Vector2(1, 1)]:
-		_draw_text(image, text, font_size, origin + offset, dark.darkened(0.4))
-	_draw_text(image, text, font_size, origin, Color.WHITE)
+	var x_scale := minf(0.90, max_width / maxf(1.0, ink.size.x))
+	var width := ink.size.x * x_scale
+	var left := dimensions.x - width - 6.0 if fading else (dimensions.x - width) * 0.5
+	var origin := Vector2(left - ink.position.x * x_scale, (dimensions.y - ink.size.y) * 0.5 + 1.0 - ink.position.y)
+	var ink_color := Color8(255, 249, 226) if fading else color.darkened(0.65)
+	if not fading and color.get_luminance() < 0.21: ink_color = color.lerp(Color.WHITE, 0.77)
+	_draw_text(image, text, font_size, origin, ink_color, x_scale)
 	return image
+
+static func _badge_plate(symbol: String, dimensions: Vector2i, color: Color, fading: bool) -> Image:
+	const OUTLINE := Color8(25, 30, 37)
+	# The recovered Fire plate provides the bezel, shine and transparency.
+	# Sample an unlettered part of the same row to clear its baked-in label.
+	var source_path := String(_symbol_paths().get(symbol, ""))
+	var texture := load(source_path) as Texture2D if not source_path.is_empty() else null
+	var source := texture.get_image() if texture != null else null
+	var plate := Image.create_empty(dimensions.x, dimensions.y, false, Image.FORMAT_RGBA8)
+	if source == null or source.get_size() != dimensions:
+		plate.fill(color)
+		return plate
+	if source.is_compressed(): source.decompress()
+	for y in dimensions.y:
+		for x in dimensions.x:
+			var sample := source.get_pixel(x, y)
+			if fading:
+				var opacity := source.get_pixel(x, 16).a if y >= 4 and y < 16 else sample.a
+				plate.set_pixel(x, y, Color(color, opacity))
+				continue
+			if sample.a <= 0.0: continue
+			if x >= 19 and x < dimensions.x - 19 and y >= 7 and y <= 17:
+				sample = source.get_pixel(10, y)
+			var shade := sample.r / (216.0 / 255.0)
+			var painted := OUTLINE if sample.is_equal_approx(OUTLINE) else OUTLINE.lerp(color, shade) if shade <= 1.0 else color.lerp(Color.WHITE, minf(1.0, (shade - 1.0) * 1.8))
+			plate.set_pixel(x, y, Color(painted, sample.a))
+	return plate
+
+static func _badge_font_rid() -> RID:
+	if _badge_font == null:
+		_badge_font = FontVariation.new()
+		_badge_font.base_font = FONT
+		_badge_font.variation_embolden = 1.15
+	return _badge_font.get_rids()[0]
 
 static func _glyph_bounds(text: String, font_size: int) -> Rect2:
 	var server := TextServerManager.get_primary_interface()
-	var rid: RID = FONT.get_rids()[0]
+	var rid := _badge_font_rid()
 	var size := Vector2i(font_size, 0)
 	var pen := Vector2(0, server.font_get_ascent(rid, font_size))
 	var bounds := Rect2()
@@ -170,11 +200,11 @@ static func _glyph_bounds(text: String, font_size: int) -> Rect2:
 
 ## Blits glyphs from the font's rasterized cache. This works without a
 ## rendering viewport, so badges exist before any scene is drawn (and headless).
-static func _draw_text(image: Image, text: String, font_size: int, origin: Vector2, color: Color) -> void:
+static func _draw_text(image: Image, text: String, font_size: int, origin: Vector2, color: Color, x_scale: float) -> void:
 	var server := TextServerManager.get_primary_interface()
-	var rid: RID = FONT.get_rids()[0]
+	var rid := _badge_font_rid()
 	var size := Vector2i(font_size, 0)
-	var pen := origin + Vector2(0, server.font_get_ascent(rid, font_size))
+	var pen := Vector2(0, server.font_get_ascent(rid, font_size))
 	for character in text:
 		var glyph := server.font_get_glyph_index(rid, font_size, character.unicode_at(0), 0)
 		server.font_render_glyph(rid, size, glyph)
@@ -190,7 +220,7 @@ static func _draw_text(image: Image, text: String, font_size: int, origin: Vecto
 					for u in int(uv.size.x):
 						var coverage := atlas.get_pixel(int(uv.position.x) + u, int(uv.position.y) + v).a
 						if coverage <= 0.0: continue
-						var target := Vector2i((pen + offset + Vector2(u, v) * scale).round())
+						var target := Vector2i((origin + (pen + offset + Vector2(u, v) * scale) * Vector2(x_scale, 1.0)).round())
 						if target.x < 0 or target.y < 0 or target.x >= image.get_width() or target.y >= image.get_height(): continue
 						var under := image.get_pixel(target.x, target.y)
 						var blended := under.lerp(Color(color, under.a), coverage)

@@ -34,6 +34,7 @@ func present(result: Dictionary, presentation: MinionPresentationDefinition, act
 	if presentation != null and not presentation.legacy_sprite_name.is_empty():
 		var sprite_texture := _minion_sprite(presentation.legacy_sprite_name)
 		if sprite_texture == null: sprite_texture = MinionPaletteService.texture_for_definition(owned.definition_id)
+		if owned.is_shiny: sprite_texture = MinionPaletteService.shiny_texture(definition, sprite_texture)
 		if sprite_texture != null:
 			var sprite := Sprite2D.new()
 			sprite.texture = sprite_texture

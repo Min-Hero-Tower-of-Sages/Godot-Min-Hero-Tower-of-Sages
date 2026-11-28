@@ -29,9 +29,31 @@ var _symbols: Dictionary = {}
 var _images_written := 0
 var _image_failures: Array[String] = []
 
-func _init() -> void:
+var _tooltip: BattleMoveTooltip
+var _color_tag := RegEx.create_from_string("\\[color=(#[0-9a-fA-F]{6,8})\\](.*?)\\[/color\\]")
+
+## _initialize (not _init) so the root window exists and the game's own
+## BattleMoveTooltip can be added to the tree and asked for its text.
+func _initialize() -> void:
+	_tooltip = BattleMoveTooltip.new()
+	root.add_child(_tooltip)
+	if _tooltip.details == null:
+		_tooltip._ready() # The tree is not processing yet during _initialize.
 	var exit_code := _run()
 	quit(exit_code)
+
+## The in-game move card, row by row: [[text, "#rrggbb"], ...] segments per line.
+func _tooltip_rows(move: MoveDefinition) -> Array:
+	_tooltip.show_move(move)
+	var rows: Array = []
+	for line in _tooltip.details.text.split("\n"):
+		var segments: Array = []
+		for found in _color_tag.search_all(line):
+			segments.append([found.get_string(2), found.get_string(1)])
+		if segments.is_empty() and not line.strip_edges().is_empty():
+			segments.append([line, "#e5e6e8"])
+		if not segments.is_empty(): rows.append(segments)
+	return rows
 
 func _run() -> int:
 	_out_root = ProjectSettings.globalize_path("res://build/web_catalog")
@@ -206,10 +228,12 @@ func _types() -> Array:
 		var badge_path := String(_symbols.get("menus_minionType_%s" % key, _symbols.get("moveDescription_type_%s" % key, "")))
 		result.append({
 			"id": String(type.id),
-			"name": type.display_name,
+			# The recovered data calls this type "energy"; its badge art and the game's menus say Electric.
+			"name": "Electric" if type.id == &"base:type/energy" else type.display_name,
 			"source_mod": String(type.source_mod),
 			"legacy_numeric_id": type.legacy_numeric_id,
 			"badge": _export_image(badge_path, "types/%s.webp" % key),
+			"move_badge": _export_image(String(_symbols.get("moveDescription_type_%s" % key, "")), "types/move_%s.webp" % key),
 		})
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.legacy_numeric_id) < int(b.legacy_numeric_id) if int(a.legacy_numeric_id) != int(b.legacy_numeric_id) else String(a.id) < String(b.id))
 	return result
@@ -321,6 +345,7 @@ func _move(move: MoveDefinition) -> Dictionary:
 		"only_self": move.only_self,
 		"icon": _move_icon(move),
 		"effects": effects,
+		"tooltip": _tooltip_rows(move),
 	}
 
 func _move_icon(move: MoveDefinition) -> String:
@@ -403,6 +428,15 @@ const UI_SYMBOLS := {
 	"medallion_undead": "menus_undeadMedallion",
 	"medallion_plant_wizard": "menus_plantWizardMedallion",
 	"medallion_undead_wizard": "menus_undeadWizardMedallion",
+	# Skill tree screen (BattleProgressionPresenter).
+	"tree_background": "menus_skillTree_background",
+	"tree_specialization": "menus_skillTree_specializationBackground",
+	"tree_points_bubble": "menus_skillTree_pointsBubble",
+	"tree_other_tree": "menus_skillTree_otherTreeIndicator",
+	"panel_medium": "menus_backgroundMedium",
+	"stats_background": "menus_statsBackground",
+	"moves_background": "menus_movesBackground",
+	"gem_slot_empty": "menus_minionInfo_emptyGemSlot",
 }
 
 func _ui_assets() -> Dictionary:

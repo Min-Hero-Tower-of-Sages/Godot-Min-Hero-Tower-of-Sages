@@ -1211,8 +1211,18 @@ func build_pvp_spec(battle_key: String, challenger: int, challenger_team: Array,
 		"names": {0: player_name(challenger), 1: player_name(rival)},
 	}
 
-## This player's party as fully healed combatants for an arena battle.
+func catalog() -> ContentCatalog:
+	return _runtime.catalog if _runtime != null else null
+
+## This player's party as fully healed combatants for an arena battle. A tournament team picked
+## in the arena (TournamentTeam, from the Min Hero Hub website) replaces the campaign party.
 func provide_pvp_team() -> Array:
+	var selection := TournamentTeam.load_selection()
+	if not selection.is_empty() and _runtime != null:
+		var tournament: Dictionary = TournamentTeam.combatants(String(selection.code), selection.get("picks", []), _runtime.catalog)
+		if tournament.get("ok", false):
+			return tournament.combatants
+		push_warning("Tournament team unusable, falling back to the party: %s" % tournament.get("message", ""))
 	var state = _session_state()
 	if state == null:
 		return []
