@@ -43,6 +43,8 @@ var _save_timer: Timer
 var _dirty := false
 var _list_selection := 0
 var _confirm := ""
+var _transfer_thread: Thread
+var _paste_mod_code := Callable()
 var _entry_cache: Dictionary = {}
 var _picker: ModWorkshopPicker
 var _filters: Dictionary = {}
@@ -115,10 +117,23 @@ func open(resume: Dictionary = {}) -> void:
 		_show_list()
 
 func _exit_tree() -> void:
+	if _transfer_thread != null:
+		var result: Variant = _transfer_thread.wait_to_finish()
+		_transfer_thread = null
+		if result is Dictionary and result.get("ok", false) and result.has("id"):
+			RoomArtCatalog.clear_mod_art()
 	if _dirty: _save_now()
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.keycode != KEY_ESCAPE: return
+	if not event is InputEventKey or not event.pressed: return
+	if _transfer_thread != null:
+		get_viewport().set_input_as_handled()
+		return
+	if _paste_mod_code.is_valid() and event.is_action_pressed("ui_paste") and not event.echo:
+		get_viewport().set_input_as_handled()
+		_paste_mod_code.call()
+		return
+	if event.keycode != KEY_ESCAPE: return
 	get_viewport().set_input_as_handled()
 	if is_instance_valid(_picker): _picker.queue_free()
 	elif is_instance_valid(_overlay): _close_overlay()
@@ -326,6 +341,8 @@ func _install_example() -> void:
 
 func _overlay_panel(title: String, height: float = 300.0) -> VBoxContainer:
 	_close_overlay()
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused != null: focused.release_focus()
 	_overlay = Control.new()
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.z_index = 40
@@ -348,6 +365,7 @@ func _overlay_panel(title: String, height: float = 300.0) -> VBoxContainer:
 func _close_overlay() -> void:
 	if is_instance_valid(_overlay): _overlay.queue_free()
 	_overlay = null
+	_paste_mod_code = Callable()
 
 func show_message(text: String) -> void:
 	var rows := _overlay_panel("Mod Workshop", 220)
@@ -358,77 +376,107 @@ func show_message(text: String) -> void:
 
 func _show_share(mod_id: String) -> void:
 	if _dirty and not _save_now(): return
-	var code := UserModRepository.export_code(mod_id)
-	if not code.ok: return show_message(code.message)
-	var rows := _overlay_panel("Share %s" % mod_id, 330)
-	_label("Send this code to a friend; they paste it in their Mod Workshop. Players in the same multiplayer game need the same mods.", 12, ModWorkshopForm.MUTED, rows).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var box := TextEdit.new()
-	box.text = code.code
-	box.editable = false
-	box.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rows.add_child(box)
-	var status := _label("%d KB code" % maxi(1, ceili(code.code.length() / 1024.0)), 12, ModWorkshopForm.MUTED, rows)
+	var rows := _overlay_panel("Share %s" % mod_id, 168)
+	_label("Send a ZIP for mods with artwork. Your friend can open it with Import a ZIP file in the Mod Workshop.", 13, ModWorkshopForm.MUTED, rows).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var status := _transfer_status(rows)
 	var buttons := HBoxContainer.new()
 	rows.add_child(buttons)
-	_button("Copy code", func() -> void:
-		DisplayServer.clipboard_set(code.code)
-		status.text = "Copied to the clipboard.", buttons)
 	_button("Save as ZIP", func() -> void:
-		var zip := UserModRepository.export_zip(mod_id)
-		status.text = ("Saved %s" % ProjectSettings.globalize_path(zip.path)) if zip.ok else String(zip.message)
-		if zip.ok: OS.shell_open(ProjectSettings.globalize_path(zip.path.get_base_dir())), buttons)
+		_run_transfer(UserModRepository.export_zip.bind(mod_id), status, "Packing mod ZIP…", func(zip: Dictionary) -> void:
+			if not zip.ok:
+				status.text = zip.message
+				return
+			status.text = "Saved %s in the mod_exports folder." % String(zip.path).get_file()
+			OS.shell_open(ProjectSettings.globalize_path(zip.path.get_base_dir()))), buttons)
+	_button("Copy code", func() -> void:
+		_run_transfer(UserModRepository.export_code.bind(mod_id), status, "Preparing the share code…", func(code: Dictionary) -> void:
+			if not code.ok:
+				status.text = code.message
+				return
+			DisplayServer.clipboard_set(code.code)
+			status.text = "Copied to the clipboard (%d KB)." % maxi(1, ceili(code.code.length() / 1024.0))), buttons)
 	_button("Close", _close_overlay, buttons)
 
 func _show_import_code() -> void:
-	var rows := _overlay_panel("Install from a share code", 330)
-	var box := TextEdit.new()
-	box.placeholder_text = "Paste a code that starts with %s" % UserModRepository.CODE_PREFIX
-	box.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rows.add_child(box)
-	var status := _label("", 12, ModWorkshopForm.MUTED, rows)
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var rows := _overlay_panel("Install from a share code", 168)
+	_label("Copy the full MHMOD1: code, then paste to install. You can also open a downloaded code file.", 13, ModWorkshopForm.MUTED, rows).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var status := _transfer_status(rows)
 	var buttons := HBoxContainer.new()
 	rows.add_child(buttons)
-	_button("Paste", func() -> void: box.text = DisplayServer.clipboard_get(), buttons)
-	_button("Install", func() -> void:
-		var decoded := UserModRepository.decode_code(box.text)
-		if not decoded.ok:
-			status.text = decoded.message
-			return
-		_install_bundle(decoded, status), buttons)
+	_paste_mod_code = func() -> void:
+		_read_mod_transfer(UserModRepository.decode_code.bind(DisplayServer.clipboard_get()), status, "Reading share code…")
+	_button("Paste & install", _paste_mod_code, buttons)
+	_button("Open code file…", func() -> void:
+		_pick_file("Open a mod share code", ["*.txt ; Share code"], func(path: String) -> void:
+			_read_mod_transfer(UserModRepository.decode_code_file.bind(path), status, "Reading code file…")), buttons)
 	_button("Cancel", _close_overlay, buttons)
 
 func _import_zip(path: String) -> void:
-	var decoded := UserModRepository.decode_zip(path)
-	if not decoded.ok: return show_message(decoded.message)
-	var rows := _overlay_panel("Install %s" % decoded.manifest.get("name", "mod"), 200)
-	var status := _label("", 13, ModWorkshopForm.INK, rows)
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_install_bundle(decoded, status)
-	if UserModRepository.exists(String(decoded.manifest.id)) and _confirm == "replace:%s" % decoded.manifest.id:
-		_button("Replace installed copy", func() -> void: _install_bundle(decoded, status), rows)
+	var rows := _overlay_panel("Import mod ZIP", 148)
+	var status := _transfer_status(rows)
 	_button("Close", _close_overlay, rows)
+	_read_mod_transfer(UserModRepository.decode_zip.bind(path), status, "Reading mod ZIP…")
 
-func _install_bundle(bundle: Dictionary, status: Label) -> void:
-	var id := String(bundle.manifest.id)
-	var replacing := UserModRepository.exists(id)
-	if replacing and _confirm != "replace:%s" % id:
-		_confirm = "replace:%s" % id
-		status.text = "%s is already installed. Install again to replace your copy (saves using it will load the new version)." % bundle.manifest.get("name", id)
+func _transfer_status(parent: Control) -> Label:
+	var status := _label("", 13, ModWorkshopForm.INK, parent)
+	status.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return status
+
+func _read_mod_transfer(task: Callable, status: Label, message: String) -> void:
+	_run_transfer(task, status, message, func(bundle: Dictionary) -> void:
+		if bundle.ok: _offer_mod_install(bundle, status)
+		else: status.text = bundle.message)
+
+func _offer_mod_install(bundle: Dictionary, status: Label) -> void:
+	if not UserModRepository.exists(String(bundle.manifest.id)):
+		_install_bundle(bundle, status, false)
 		return
-	_confirm = ""
-	var installed := UserModRepository.install_bundle(bundle, replacing)
-	if not installed.ok:
-		status.text = installed.message
+	var name := String(bundle.manifest.name)
+	var rows := _overlay_panel("Replace %s?" % name, 158)
+	status = _transfer_status(rows)
+	status.text = "Saves that use this mod will load the new version."
+	var buttons := HBoxContainer.new()
+	rows.add_child(buttons)
+	_button("Replace installed copy", _install_bundle.bind(bundle, status, true), buttons)
+	_button("Cancel", _close_overlay, buttons)
+
+func _install_bundle(bundle: Dictionary, status: Label, replacing: bool) -> void:
+	_run_transfer(UserModRepository._install_validated_bundle.bind(bundle, replacing), status, "Installing mod…", func(installed: Dictionary) -> void:
+		if not installed.ok:
+			status.text = installed.message
+			return
+		RoomArtCatalog.clear_mod_art()
+		if _mod_id.is_empty(): _show_list()
+		show_message("Installed %s. Turn it on in a save's Mod Menu." % bundle.manifest.name))
+
+## Only data and file operations run on the worker. UI updates stay on the main thread.
+func _run_transfer(task: Callable, status: Label, message: String, done: Callable) -> void:
+	if _transfer_thread != null or not is_instance_valid(status) or not is_instance_valid(_overlay): return
+	var active_overlay := _overlay
+	var buttons: Array[BaseButton] = []
+	for child in active_overlay.find_children("*", "BaseButton", true, false):
+		var button := child as BaseButton
+		if button.disabled: continue
+		buttons.append(button)
+		button.disabled = true
+	status.text = message
+	var worker := Thread.new()
+	_transfer_thread = worker
+	var started := worker.start(task)
+	var result: Variant
+	if started == OK:
+		while worker.is_alive():
+			await get_tree().process_frame
+			if _transfer_thread != worker: return
+		result = worker.wait_to_finish()
+	_transfer_thread = null
+	if _overlay != active_overlay or not is_instance_valid(status): return
+	for button in buttons: button.disabled = false
+	if not result is Dictionary:
+		status.text = "Could not complete this mod transfer. Try again."
 		return
-	var checked := UserModService.check(catalog, bundle.manifest)
-	status.text = "Installed %s.%s" % [bundle.manifest.get("name", id), ("\nIt has problems: %s" % "; ".join(checked.errors).left(300)) if not checked.errors.is_empty() else " Turn it on in a save's Mod Menu."]
-	if _mod_id.is_empty():
-		var keep := status.text
-		_show_list()
-		show_message(keep)
+	done.call(result)
 
 ## Opens the framing overlay for a picked picture; `on_done(image)` gets the result.
 func _crop_picture(path: String, title: String, aspect: float, fixed_size: Vector2i, on_done: Callable) -> void:

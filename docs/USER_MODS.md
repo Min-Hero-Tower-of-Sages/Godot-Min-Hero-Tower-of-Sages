@@ -274,18 +274,22 @@ dependency manager.
 
 Select **Share** in the mod list or editor:
 
-- **Copy code** produces an `MHMOD1:` share code containing the manifest and
-  imported PNGs. A friend uses **Paste a share code → Install**.
 - **Save as ZIP** writes a ZIP to the user-data `mod_exports` directory and
-  opens that folder. A friend uses **Import a ZIP file**.
+  opens that folder. A friend uses **Import a ZIP file**. This is the quickest
+  way to share a mod with custom artwork.
+- **Copy code** puts an `MHMOD1:` share code on the clipboard. A friend uses
+  **Paste a share code → Paste & install**. For a downloaded `.txt` containing
+  the full code, choose **Open code file** in the same dialog.
 - **Open mods folder** opens the installed mod folders for manual editing or
   copying. A ZIP can contain `mod.json` and `sprites/` directly, or one containing
   folder with that structure.
 
 Installing over an existing ID asks for replacement in the Workshop. Installation
-stages the complete replacement before swapping folders; manifest saves keep a
-backup. Deleting a mod removes its installed folder, so saves using it need a
-compatible copy reinstalled before they can load again.
+validates the bundle and its PNGs, then stages the replacement before swapping
+folders. Use **Test → Check this mod for problems** to check it against the
+game's catalog. The game also validates the mod when a save activates it.
+Manifest saves keep a backup. Deleting a mod removes its installed folder, so
+saves using it need a compatible copy reinstalled before they can load again.
 
 ## JSON format
 

@@ -90,7 +90,37 @@ func _run() -> void:
 		_check(view != null and view._mod_id == "frost_pack" and view._tab == "Test", "Leaving the sandbox resumes the same mod and Test tab")
 		_check(UserModService.active_ids().is_empty(), "Returning to editing removes sandbox mod layers")
 	_check((runtime.session.save_repository as MemoryRepository).payloads == before, "Sandbox never writes a campaign save")
+	if is_instance_valid(view): await _check_mod_transfer()
 	_finish(original_root)
+
+func _check_mod_transfer() -> void:
+	const ID := "workshop_transfer"
+	var manifest := {"format": 1, "id": ID, "name": "Workshop Transfer", "version": "1"}
+	_check(UserModRepository.write(manifest).ok, "Create the installed transfer fixture")
+	var updated := manifest.duplicate()
+	updated.version = "2"
+	_check(UserModRepository.write(updated).ok, "Create the updated transfer fixture")
+	var zip := UserModRepository.export_zip(ID, UserModRepository.root.path_join("exports"))
+	_check(zip.ok, "Pack the transfer fixture")
+	if not zip.ok: return
+	_check(UserModRepository.write(manifest).ok, "Restore the version currently installed")
+	view._show_list()
+	view._show_share(ID)
+	_check(view._overlay.find_children("*", "TextEdit", true, false).is_empty(), "Share does not render the code")
+	view._show_import_code()
+	_check(view._overlay.find_children("*", "TextEdit", true, false).is_empty(), "Clipboard and file import do not render the code")
+	view._import_zip(zip.path)
+	await _wait_for_mod_transfer()
+	_check(UserModRepository.read(ID).manifest.version == "1", "Reading a replacement ZIP does not overwrite the installed mod")
+	_press(view._overlay, "Replace installed copy")
+	await _wait_for_mod_transfer()
+	_check(UserModRepository.read(ID).manifest.version == "2", "Confirming the replacement installs the ZIP")
+
+func _wait_for_mod_transfer() -> void:
+	var deadline := Time.get_ticks_msec() + 5000
+	while view._transfer_thread != null and Time.get_ticks_msec() < deadline:
+		await process_frame
+	_check(view._transfer_thread == null, "Mod transfer completes")
 
 func _check_editor_changes() -> void:
 	# The example's patch only specifies attack; opening it must preserve the

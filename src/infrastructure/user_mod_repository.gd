@@ -215,6 +215,20 @@ static func decode_code(code: String) -> Dictionary:
 		files[String(relative)] = Marshalls.base64_to_raw(String(parsed.files[relative]))
 	return _validate_bundle(parsed.manifest, files)
 
+static func decode_code_file(path: String) -> Dictionary:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null: return _error("bad_code", "Could not open the share code file.")
+	if file.get_length() > MAX_CODE_BYTES * 2:
+		return _error("bad_code", "The share code file is too large.")
+	var contents := file.get_as_text()
+	var start := contents.find(CODE_PREFIX)
+	if start == -1: return _error("bad_code", "The file does not contain a Min Hero mod code.")
+	# A chat download may include an introduction before the single-line code.
+	if not contents.left(start).strip_edges().is_empty():
+		var end := contents.find("\n", start)
+		contents = contents.substr(start, end - start) if end != -1 else contents.substr(start)
+	return decode_code(contents)
+
 static func _validate_bundle(manifest: Dictionary, files: Dictionary) -> Dictionary:
 	var problems := UserModBuilder.header_errors(manifest)
 	if not problems.is_empty(): return _error("invalid_mod", "; ".join(problems))
@@ -240,6 +254,13 @@ static func install_bundle(bundle: Dictionary, overwrite: bool) -> Dictionary:
 	if not bundle.get("manifest") is Dictionary or not bundle.get("files") is Dictionary: return _error("invalid_mod", "The mod bundle is damaged.")
 	var validated := _validate_bundle(bundle.manifest, bundle.files)
 	if not validated.ok: return validated
+	var installed := _install_validated_bundle(validated, overwrite)
+	if installed.ok: RoomArtCatalog.clear_mod_art()
+	return installed
+
+## Takes the result of a successful decoder. File operations only, so the
+## Workshop can install off-thread and clear the room cache on the main thread.
+static func _install_validated_bundle(bundle: Dictionary, overwrite: bool) -> Dictionary:
 	var manifest: Dictionary = bundle.manifest
 	var id := String(manifest.id)
 	if not valid_id(id): return _error("invalid_id", "That mod ID is reserved.")
@@ -271,7 +292,6 @@ static func install_bundle(bundle: Dictionary, overwrite: bool) -> Dictionary:
 		if had_previous: _rename_mod_directory(backup, mod_dir(id))
 		return _error("write_failed", "Could not install %s." % id)
 	_remove_tree(backup)
-	RoomArtCatalog.clear_mod_art()
 	return {"ok": true, "id": id}
 
 ## Windows can briefly keep a just-deleted directory locked. Retry its generic
@@ -288,20 +308,30 @@ static func _rename_mod_directory(source: String, destination: String) -> Error:
 static func export_zip(id: String, destination_dir: String = "user://mod_exports") -> Dictionary:
 	var loaded := read(id)
 	if not loaded.ok: return loaded
-	DirAccess.make_dir_recursive_absolute(destination_dir)
+	if DirAccess.make_dir_recursive_absolute(destination_dir) != OK:
+		return _error("write_failed", "Could not create the mod export folder.")
 	var path := destination_dir.path_join("%s.zip" % id)
+	var temporary := path + ".tmp"
 	var zip := ZIPPacker.new()
-	if zip.open(path) != OK: return _error("write_failed", "Could not create %s." % path)
-	zip.start_file(MANIFEST)
-	zip.write_file(JSON.stringify(loaded.manifest, "\t").to_utf8_buffer())
-	zip.close_file()
-	var sprites := _sprites_of(id)
-	for relative in sprites:
-		zip.start_file(relative)
-		zip.write_file(sprites[relative])
-		zip.close_file()
-	zip.close()
+	if zip.open(temporary) != OK: return _error("write_failed", "Could not create %s." % path)
+	var written := _write_zip_entry(zip, MANIFEST, JSON.stringify(loaded.manifest, "\t").to_utf8_buffer())
+	# Each PNG is already compressed. Store its bytes without deflating them again.
+	zip.compression_level = ZIPPacker.COMPRESSION_NONE
+	for relative in sprite_files(id):
+		if not written: break
+		var bytes := read_file(id, relative)
+		written = not bytes.is_empty() and _write_zip_entry(zip, relative, bytes)
+	var closed := zip.close()
+	if not written or closed != OK or DirAccess.rename_absolute(temporary, path) != OK:
+		DirAccess.remove_absolute(temporary)
+		return _error("write_failed", "Could not finish writing %s." % path)
 	return {"ok": true, "path": path}
+
+static func _write_zip_entry(zip: ZIPPacker, path: String, bytes: PackedByteArray) -> bool:
+	if zip.start_file(path) != OK: return false
+	var written := zip.write_file(bytes)
+	var closed := zip.close_file()
+	return written == OK and closed == OK
 
 static func decode_zip(path: String) -> Dictionary:
 	var source := FileAccess.open(path, FileAccess.READ)
