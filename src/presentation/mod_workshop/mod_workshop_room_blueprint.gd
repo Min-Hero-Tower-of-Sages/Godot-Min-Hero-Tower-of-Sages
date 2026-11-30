@@ -80,7 +80,7 @@ func _init() -> void:
 
 ## Reads everything drawable from the room's payload, with a room record's
 ## object edits applied the same way the game applies them.
-func show_room(room: RoomDefinition, object_edits: Array = []) -> void:
+func show_room(room: RoomDefinition, object_edits: Array = [], puzzle_mode: String = "all") -> void:
 	_objects.clear()
 	_doors.clear()
 	arrivals.clear()
@@ -99,6 +99,7 @@ func show_room(room: RoomDefinition, object_edits: Array = []) -> void:
 		var attributes: Dictionary = edited[index]
 		var sprite_name := String(attributes.get("spriteName", "")).strip_edges()
 		var original_name := String(payload.objects[index].get("spriteName", "")).strip_edges() if index < _original_count else sprite_name
+		if puzzle_mode != "all" and not RoomPuzzleTile.active_in_mode(attributes, puzzle_mode): continue
 		var item := {
 			"key": index, "sprite": original_name, "removed": sprite_name.is_empty(), "added": index >= _original_count,
 			"position": Vector2(float(attributes.get("xPos", 0.0)), float(attributes.get("yPos", 0.0))),
@@ -107,6 +108,7 @@ func show_room(room: RoomDefinition, object_edits: Array = []) -> void:
 			"tint": Color.from_string(String(attributes.get("tint", "")), Color.WHITE),
 			"workshop_object": int(attributes.get("workshop_object", -1)),
 			"workshop_feature": int(attributes.get("workshop_feature", -1)),
+			"puzzle_mode": String(attributes.get("puzzle_mode", "all")),
 		}
 		var normalized := original_name.trim_prefix("teleport_").trim_prefix("telport_")
 		if original_name == "collRect" or original_name.begins_with("wallRect_"):

@@ -5,6 +5,7 @@ extends Node2D
 ## handle transition_requested / interaction_requested in its campaign flow.
 signal transition_requested(exit_data: Dictionary)
 signal interaction_requested(interaction: Dictionary)
+signal puzzle_lights_changed(room_id: StringName, lights: Array[String])
 
 const COLL_RECT_BASE_SIZE := Vector2(100.0, 50.0)
 const PLAYER_COLLISION_SIZE := Vector2(45.0, 25.0)
@@ -68,6 +69,14 @@ var _controls_enabled := true
 var _campaign_context: Dictionary = {}
 var _ambient_emitters: Array[Dictionary] = []
 var _puzzle_tiles: Array[Dictionary] = []
+var _puzzle_sensors: Array[Dictionary] = []
+var _puzzle_plate_keys := PackedStringArray()
+var _puzzle_lights: Array[String] = []
+var _puzzle_plate_sprites: Dictionary = {}
+var _puzzle_door_labels: Array[Label] = []
+var _puzzle_mode := "standard"
+var _puzzle_start := Vector2.ZERO
+var _puzzle_spawn_id := &""
 var _puzzle_force := Vector2.ZERO
 var _puzzle_arrow_chain: Dictionary = {}
 var _puzzle_last_step := Vector2.ZERO
@@ -105,15 +114,7 @@ func configure(room_definition: RoomDefinition, spawn_id: StringName, spawn_posi
 	_sinking_egg_slots.clear()
 	_chest_sprites_by_id.clear()
 	_automatic_contact_ids.clear()
-	_puzzle_tiles.clear()
-	_puzzle_force = Vector2.ZERO
-	_puzzle_arrow_chain.clear()
-	_puzzle_last_step = Vector2.ZERO
-	_puzzle_last_tile = -1
-	_puzzle_jump_ticks = 0
-	for attributes in payload.objects:
-		if not RoomPuzzleTile.kind(String(attributes.get("spriteName", ""))).is_empty():
-			_puzzle_tiles.append(RoomPuzzleTile.contact(attributes))
+	_configure_puzzle(payload.objects, spawn_id, spawn_position)
 	_build_world(payload, character, _campaign_context)
 	_build_collisions(payload)
 	_build_transition_triggers(payload)
@@ -144,6 +145,37 @@ func configure(room_definition: RoomDefinition, spawn_id: StringName, spawn_posi
 	_player.set_meta("gender", String(character.get("gender", "male")).to_lower())
 	return true
 
+func _configure_puzzle(objects: Array, spawn_id: StringName, spawn_position: Vector2) -> void:
+	_clear_puzzle_motion()
+	_puzzle_tiles.clear()
+	_puzzle_sensors.clear()
+	_puzzle_plate_sprites.clear()
+	_puzzle_door_labels.clear()
+	_puzzle_mode = String(_campaign_context.get("tower_mode", "standard"))
+	_puzzle_spawn_id = &"start" if room.spawn_positions.has("start") else spawn_id
+	_puzzle_start = room.spawn_positions.get(String(_puzzle_spawn_id), spawn_position)
+	_puzzle_plate_keys = RoomPuzzleTile.light_keys(objects, _puzzle_mode)
+	_puzzle_lights.clear()
+	var saved: Array = _campaign_context.get("room_state", {}).get(RoomPuzzleTile.light_progress_key(_puzzle_mode), [])
+	for plate in _puzzle_plate_keys:
+		if plate in saved: _puzzle_lights.append(plate)
+	for attributes in objects:
+		var kind := RoomPuzzleTile.kind(String(attributes.get("spriteName", "")))
+		if kind.is_empty() or kind == "crate" or not RoomPuzzleTile.active_in_mode(attributes, _puzzle_mode): continue
+		var contact := RoomPuzzleTile.contact(attributes)
+		if kind in ["light", "reset"]:
+			if kind == "light": contact["key"] = RoomPuzzleTile.light_key(attributes)
+			_puzzle_sensors.append(contact)
+		else:
+			_puzzle_tiles.append(contact)
+
+func _clear_puzzle_motion() -> void:
+	_puzzle_force = Vector2.ZERO
+	_puzzle_arrow_chain.clear()
+	_puzzle_last_step = Vector2.ZERO
+	_puzzle_last_tile = -1
+	_puzzle_jump_ticks = 0
+
 func safe_save_position() -> Vector2:
 	return _last_solid_position if _no_clip else player_position()
 
@@ -154,11 +186,7 @@ func set_debug_exploration(no_clip: bool, egg_names: Dictionary) -> void:
 	elif no_clip and not _no_clip:
 		_player.position = player_position()
 		_last_solid_position = _player.position
-		_puzzle_jump_ticks = 0
-		_puzzle_force = Vector2.ZERO
-		_puzzle_last_step = Vector2.ZERO
-		_puzzle_last_tile = -1
-		_puzzle_arrow_chain.clear()
+		_clear_puzzle_motion()
 	_no_clip = no_clip
 	for label in _xray_labels.values(): label.queue_free()
 	_xray_labels.clear()
@@ -308,7 +336,7 @@ func _source_movement_tick() -> void:
 	var up := _movement_pressed(&"move_up", KEY_W, KEY_UP)
 	var down := _movement_pressed(&"move_down", KEY_S, KEY_DOWN)
 	var step_scale := 1.0
-	if not _puzzle_tiles.is_empty() and not _no_clip:
+	if not _no_clip and (not _puzzle_tiles.is_empty() or not _puzzle_sensors.is_empty()):
 		if _puzzle_jump_ticks == 0 and not _room_transitions.any(func(transition: Dictionary) -> bool: return _transition_area_overlaps_player(transition.area)):
 			_last_transition_free_position = _player.position
 		var requested := Vector2(int(right) - int(left), int(down) - int(up))
@@ -330,14 +358,10 @@ func _source_movement_tick() -> void:
 	var upgrades: Dictionary = _campaign_context.get("progression", {}).get("star_upgrades", {})
 	var movement_step := SOURCE_MOVEMENT_STEP * step_scale * (1.0 + 0.1 * maxi(0, int(upgrades.get("movement_speed", 0))))
 	# Source order is horizontal first, then vertical; diagonals are not normalized.
-	if left:
-		_try_move_axis(Vector2(-movement_step, 0.0))
-	if right:
-		_try_move_axis(Vector2(movement_step, 0.0))
-	if up:
-		_try_move_axis(Vector2(0.0, -movement_step))
-	if down:
-		_try_move_axis(Vector2(0.0, movement_step))
+	if left and _try_move_axis(Vector2(-movement_step, 0.0)): return
+	if right and _try_move_axis(Vector2(movement_step, 0.0)): return
+	if up and _try_move_axis(Vector2(0.0, -movement_step)): return
+	if down and _try_move_axis(Vector2(0.0, movement_step)): return
 	# MainChar has only front/back/side walk cycles. Apply one pose after both
 	# axes move; the old two-pose sequence restarted/overwrote the first cycle.
 	if down:
@@ -374,6 +398,7 @@ func _puzzle_movement_tick(requested: Vector2) -> bool:
 	var airborne := _puzzle_jump_ticks > 0
 	var velocity := force
 	if not airborne:
+		if _touch_puzzle_sensors(feet, feet): return true
 		var can_launch := tile_index != _puzzle_last_tile
 		if kind == "jump" and not can_launch:
 			var direction: Vector2 = _puzzle_tiles[tile_index].direction
@@ -382,7 +407,7 @@ func _puzzle_movement_tick(requested: Vector2) -> bool:
 			_puzzle_force = Vector2.ZERO
 			_puzzle_arrow_chain.clear()
 			velocity = Vector2.ZERO
-		elif can_launch and kind in ["arrow", "jump"]:
+		elif can_launch and kind in RoomPuzzleTile.DIRECTIONAL:
 			_puzzle_force = _puzzle_tiles[tile_index].direction
 			velocity = _puzzle_force
 			if kind == "jump":
@@ -407,14 +432,16 @@ func _puzzle_movement_tick(requested: Vector2) -> bool:
 		return false
 	var before := _player.position
 	var distance := 16.0 if airborne else SOURCE_MOVEMENT_STEP
-	if velocity.x != 0: _try_move_axis(Vector2(velocity.x * distance, 0), airborne)
-	if velocity.y != 0: _try_move_axis(Vector2(0, velocity.y * distance), airborne)
+	if velocity.x != 0 and _try_move_axis(Vector2(velocity.x * distance, 0), airborne): return true
+	if velocity.y != 0 and _try_move_axis(Vector2(0, velocity.y * distance), airborne): return true
 	if airborne:
 		_puzzle_jump_ticks = _puzzle_jump_ticks - 1 if before != _player.position else 0
 		if _puzzle_jump_ticks == 0:
 			if _puzzle_is_pit(_player.position + CustomFloorBuilder.PLAYER_FEET):
 				_player.position = _puzzle_jump_start
 			_puzzle_force = Vector2.ZERO
+			var landing := _player.position + CustomFloorBuilder.PLAYER_FEET
+			if _touch_puzzle_sensors(landing, landing): return true
 	elif before == _player.position:
 		_puzzle_force = Vector2.ZERO
 		_puzzle_arrow_chain.clear()
@@ -431,6 +458,41 @@ func _puzzle_movement_tick(requested: Vector2) -> bool:
 		_check_transition_contacts()
 	return true
 
+## True when a reset tile has interrupted a movement step.
+func _touch_puzzle_sensors(from: Vector2, to: Vector2) -> bool:
+	var lights_changed := false
+	for tile in _puzzle_sensors:
+		if tile.kind == "light" and tile.key in _puzzle_lights: continue
+		if not RoomPuzzleTile.crossed(tile, from, to): continue
+		if tile.kind == "reset":
+			if not _puzzle_lights.is_empty():
+				_puzzle_lights.clear()
+				_puzzle_lighting_changed()
+			_player.position = _puzzle_start
+			_last_transition_free_position = _puzzle_start
+			_clear_puzzle_motion()
+			_apply_spawn_facing(_puzzle_spawn_id)
+			_set_player_pose(_facing_pose, false, _facing_left)
+			_guard_overlapping_transitions()
+			_update_height_layers()
+			_refresh_nearby_interactions(false)
+			return true
+		_puzzle_lights.append(tile.key)
+		lights_changed = true
+	if lights_changed: _puzzle_lighting_changed()
+	return false
+
+func _puzzle_lighting_changed() -> void:
+	for key in _puzzle_plate_sprites:
+		for sprite in _puzzle_plate_sprites[key]:
+			sprite.texture = RoomPuzzleTile.texture("light", key in _puzzle_lights)
+	for label in _puzzle_door_labels:
+		label.text = _puzzle_door_status()
+	puzzle_lights_changed.emit(room.id, _puzzle_lights.duplicate())
+
+func _puzzle_door_status() -> String:
+	return "Plates %d/%d" % [_puzzle_lights.size(), _puzzle_plate_keys.size()]
+
 func _apply_spawn_facing(spawn_id: StringName) -> void:
 	var direction := String(room.spawn_directions.get(String(spawn_id), ""))
 	match direction:
@@ -442,25 +504,28 @@ func _apply_spawn_facing(spawn_id: StringName) -> void:
 func _movement_pressed(action: StringName, primary_key: Key, secondary_key: Key) -> bool:
 	return Input.is_action_pressed(action) or Input.is_key_pressed(primary_key) or Input.is_key_pressed(secondary_key)
 
-func _try_move_axis(displacement: Vector2, airborne: bool = false) -> void:
+## Returns true if the step touched a reset tile and aborted the current tick.
+func _try_move_axis(displacement: Vector2, airborne: bool = false) -> bool:
 	if not _controls_enabled:
-		return
+		return false
 	if _no_clip:
 		var feet := CustomFloorBuilder.PLAYER_FEET
 		var bounds := room.payload.dimensions
 		_player.position = (_player.position + feet + displacement).clamp(Vector2(22.5, 12.5), bounds - Vector2(22.5, 12.5)) - feet
 		if not _player.test_move(_player.transform, Vector2.ZERO, null, 0.08, true) and not _puzzle_is_pit(_player.position + feet):
 			_last_solid_position = _player.position
-		return
+		return false
 	if not airborne and not _puzzle_tiles.is_empty():
 		var feet := _player.position + CustomFloorBuilder.PLAYER_FEET
 		var steps := maxi(1, ceili(displacement.length() / 3.0))
 		for index in range(1, steps + 1):
-			if _puzzle_is_pit(feet + displacement * float(index) / steps): return
+			if _puzzle_is_pit(feet + displacement * float(index) / steps): return false
 	# The Flash controller advanced an axis, tested its wall box, then restored
 	# that whole axis on overlap. A sweep preserves that rollback behavior.
 	if not _player.test_move(_player.transform, displacement):
+		var from := _player.position + CustomFloorBuilder.PLAYER_FEET
 		_player.position += displacement
+		return not airborne and _touch_puzzle_sensors(from, from + displacement)
 	else:
 		for shape in _collision.get_children():
 			if shape is CollisionShape2D and not shape.disabled and (bool(shape.get_meta("eggery_exit_blockade", false)) or bool(shape.get_meta("courtyard_exit_blockade", false))):
@@ -468,7 +533,8 @@ func _try_move_axis(displacement: Vector2, airborne: bool = false) -> void:
 				# Translate the wall back instead of advancing the blocked player.
 				if _source_zone_overlaps_player(shape.position - displacement, rectangle.size * 0.5, shape.rotation):
 					interaction_requested.emit({"kind": &"eggery_exit_blocked" if bool(shape.get_meta("eggery_exit_blockade", false)) else &"courtyard_exit_blocked"})
-					return
+					return false
+	return false
 
 func _unhandled_input(event: InputEvent) -> void:
 	# Space/Enter are the source actions; configured E remains an alternate.
@@ -768,6 +834,7 @@ func _build_world(payload: Variant, character: Dictionary, campaign_context: Dic
 	for index in range(objects.size()):
 		var attributes: Dictionary = objects[index]
 		var sprite_name := String(attributes.get("spriteName", "")).strip_edges()
+		if not RoomPuzzleTile.active_in_mode(attributes, _puzzle_mode): continue
 		if sprite_name == "sound3D_river":
 			_add_ambient_sound("riverTrack", attributes, 650.0, 0.7)
 			continue
@@ -805,6 +872,13 @@ func _build_world(payload: Variant, character: Dictionary, campaign_context: Dic
 		var art_layer := _foreground_art if bool(attributes.get("above_player", false)) else _art
 		var sprite := _make_source_art_sprite(texture, "SourceObject_%03d" % index, attributes, egg_slot >= 0, art_layer)
 		sprite.modulate = Color.from_string(String(attributes.get("tint", "")), Color.WHITE)
+		if sprite_name == "puzzle_light":
+			var key := RoomPuzzleTile.light_key(attributes)
+			var plates: Array = _puzzle_plate_sprites.get_or_add(key, [])
+			plates.append(sprite)
+			sprite.texture = RoomPuzzleTile.texture("light", key in _puzzle_lights)
+		if bool(attributes.get("puzzle_lock", false)) and not _puzzle_plate_keys.is_empty():
+			_puzzle_door_labels.append(_add_world_label(_puzzle_door_status(), _source_position(attributes) + Vector2(48, 64), Color8(250, 230, 160)))
 		_animate_river_sprite(sprite, sprite_name)
 		var displayed_sprite: Sprite2D = sprite.get_child(0) as Sprite2D if egg_slot >= 0 else sprite
 		if sprite_name in ["room_goldChest", "room_gemChest"]:
@@ -1026,12 +1100,14 @@ func _build_collisions(payload: Variant) -> void:
 	for index in range(objects.size()):
 		var attributes: Dictionary = objects[index]
 		var sprite_name := String(attributes.get("spriteName", "")).strip_edges()
+		if not RoomPuzzleTile.active_in_mode(attributes, _puzzle_mode): continue
+		var crate := sprite_name == "puzzle_crate"
 		var source_door_locked := (sprite_name == "regularDoor" and not _boss_door_unlocked()) or (sprite_name == "regularDoor_eggery" and not _eggery_door_unlocked())
 		if sprite_name == "wallRect_courtyardExit" and bool(_campaign_context.get("progression", {}).get("grand_sage_met", false)):
 			continue
 		if sprite_name == "wallRect_eggeryExit" and int(_campaign_context.get("progression", {}).get("eggery_picks_remaining", 0)) <= 0:
 			continue
-		if sprite_name not in ["collRect", "wallRect_courtyardExit", "wallRect_eggeryExit"] and not source_door_locked:
+		if sprite_name not in ["collRect", "wallRect_courtyardExit", "wallRect_eggeryExit"] and not source_door_locked and not crate:
 			continue
 		var body_shape := CollisionShape2D.new()
 		body_shape.name = "SourceCollision_%03d" % index
@@ -1043,12 +1119,13 @@ func _build_collisions(payload: Variant) -> void:
 			body_shape.set_meta("door_kind", &"eggery" if sprite_name == "regularDoor_eggery" else &"boss")
 		var rectangle := RectangleShape2D.new()
 		var scale := _source_scale(attributes).abs()
-		var base_size := Vector2(100.0, 300.0) if source_door_locked else COLL_RECT_BASE_SIZE
+		var base_size := RoomPuzzleTile.CRATE_BOUNDS.size if crate else Vector2(100.0, 300.0) if source_door_locked else COLL_RECT_BASE_SIZE
 		rectangle.size = base_size * scale
 		body_shape.shape = rectangle
 		var signed_scale := _source_scale(attributes)
 		var angle := _source_rotation(attributes)
-		var local_center := base_size * signed_scale * 0.5
+		var origin := RoomPuzzleTile.CRATE_BOUNDS.position if crate else Vector2.ZERO
+		var local_center := (origin + base_size * 0.5) * signed_scale
 		body_shape.position = _source_position(attributes) + local_center.rotated(deg_to_rad(angle))
 		body_shape.rotation_degrees = angle
 		_collision.add_child(body_shape)

@@ -203,12 +203,23 @@ placed artwork, draw it above the player, and use it for a door or trainer.
 | **Ice slide** | Continues in the direction the player entered until they leave the ice or hit a wall. |
 | **Slow ground** | Slows walking and ends forced movement. |
 | **Direction arrow** | Forces movement in its marked direction until stopped by a wall or brake. Another arrow can redirect it. |
+| **Conveyor** | Uses the black-and-yellow belt art and the same movement rules as a direction arrow. |
+| **Solid crate** | Stops players, conveyors and jumps at the crate. |
+| **Light plate** | Lights up underfoot. Its state is saved per room and tower mode. |
+| **Reset tile** | Returns the player to the room entrance, stops forced movement and clears the room’s plates for the current mode. |
 | **Jump pad** | Launches the player in its marked direction and clears gaps. Solid walls stop a jump. |
 | **Gap** | Blocks walking. Place jump pads for both directions if the player needs to return. |
 
-Use **Paint tiles** to stamp terrain on a 64-pixel grid. Direction arrows and
-jump pads have a direction control. The existing **Rooms** tab also lets you
-place puzzle tiles as objects when editing tower rooms.
+Use **Paint tiles** to stamp terrain on a 64-pixel grid. Conveyors, direction
+arrows and jump pads have a direction control. Choose **Place in** to make a
+tile shared, Standard-only or Hard-only. Painting over a shared tile for
+one mode keeps the original tile in the other mode. **Preview** filters the
+blueprint so you can inspect each layout. A custom floor uses the save’s
+selected tower mode. The **Rooms** tab can also place tiles in tower rooms.
+
+Select a door and enable **Require all light plates** to lock it until all
+plates in that room are lit. For a door that only needs a puzzle in Hard Mode,
+place its plates in Hard Mode only. The door’s plate counter appears in play.
 
 For a fixed hatchery, assign a minion and level to each egg. Assign the same
 minion to every egg if you want a guaranteed species. Players can inspect eggs
@@ -361,8 +372,10 @@ optional `description`, a local `start_room` ID, and a list of `rooms`.
 Each room has a local `id`, `name`, `template`, `width`, `height`, `entry_x`,
 `entry_y`, plus `objects` and `features`. Optional `map_x` and `map_y` fields
 store where its card appears on the Workshop map. Each feature has a local `id`,
-`kind`, `x`, and `y`. Door features use `destination` and can set
-`requires_trainer` to a local trainer feature ID. An egg sets `minion` and
+`kind`, `x`, and `y`. Puzzle objects can set `puzzle_mode` to `all`,
+`standard` or `hard`. Door features use `destination`, can set
+`requires_trainer` to a local trainer feature ID, and can set
+`requires_lit_tiles` to `true`. An egg sets `minion` and
 `level`. Use a `return` feature to get back to the Side Hall. The bundled
 [Ice Floor manifest](../content/mods/builtin/ice_floor.json) shows the complete
 layout, including imported-source art names, door mounts and trainer teams.

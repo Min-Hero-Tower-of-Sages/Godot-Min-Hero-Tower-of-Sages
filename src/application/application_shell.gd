@@ -1004,6 +1004,7 @@ func _show_room_from_state(spawn_id: StringName = &"", spawn_position: Vector2 =
 		screen_host.add_child(current_room)
 		current_room.transition_requested.connect(_on_room_transition_requested)
 		current_room.interaction_requested.connect(_on_room_interaction_requested)
+		current_room.puzzle_lights_changed.connect(runtime.session.update_room_lights)
 	current_battle = null
 	current_screen = null
 	room_hud.visible = true
@@ -1014,7 +1015,7 @@ func _show_room_from_state(spawn_id: StringName = &"", spawn_position: Vector2 =
 		"restore_facing": String(restore_facing),
 		"progression": state.progression.duplicate(true),
 		"room_state": state.room_state.get(String(room.id), {}).duplicate(true),
-		"tower_mode": String(CampaignTowerModeService.mode_for_global_floor(int(state.progression.get("floor_index", 0)))),
+		"tower_mode": CampaignTowerModeService.mode_for_room(state, room),
 		"lobby_titan_owned": bool(runtime.session.lobby_titan_status().get("has_titan_1", false)),
 		"side_hall_available": runtime.catalog.has_definition(CustomFloorBuilder.HALL_ID),
 	}
@@ -1223,9 +1224,9 @@ func _on_room_interaction_requested(interaction: Dictionary) -> void:
 			_show_custom_floor_picker()
 			return
 		&"custom_door":
-			var requirement := String(interaction.get("requires_encounter", ""))
-			if not requirement.is_empty() and not bool(runtime.session.state.progression.get("completed_encounters", {}).get(requirement, false)):
-				_show_player_dialogue("Defeat this room’s trainer to open the door.")
+			var lock_message: String = runtime.session.room_exit_lock_message(interaction)
+			if not lock_message.is_empty():
+				_show_player_dialogue(lock_message)
 			else:
 				_on_room_transition_requested(interaction)
 			return

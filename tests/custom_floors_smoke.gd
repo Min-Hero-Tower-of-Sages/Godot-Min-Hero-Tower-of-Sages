@@ -202,6 +202,26 @@ func _check_workshop() -> void:
 	editor._stamp_tile(Vector2(192, 256))
 	editor._brush = ""
 	editor._rebuild_inspector()
+	editor.return_to_floor_map()
+	editor._map.room_activated.emit("entrance")
+	await process_frame
+	for stamp in [
+		["puzzle_conveyor", Vector2(448, 384), 0, "all"],
+		["puzzle_slow", Vector2(512, 384), 0, "all"],
+		["puzzle_light", Vector2(512, 384), 0, "hard"],
+		["puzzle_conveyor", Vector2(576, 384), 90, "all"],
+		["puzzle_crate", Vector2(576, 448), 0, "all"],
+		["puzzle_light", Vector2(384, 256), 0, "hard"],
+		["puzzle_reset", Vector2(448, 256), 0, "hard"],
+	]:
+		editor._brush = stamp[0]
+		editor._brush_settings.rotation = stamp[2]
+		editor._brush_settings.puzzle_mode = stamp[3]
+		editor._stamp_tile(stamp[1])
+	for door in editor._room.features:
+		if door.get("destination") == "room_1": door["requires_lit_tiles"] = true
+	editor._brush = ""
+	editor._rebuild_inspector()
 	_check(view._save_now(), "Workshop writes custom rooms, puzzle tiles and imported art")
 	await _capture("05_workshop_floors")
 	var checked := UserModService.check(catalog, view._manifest)
@@ -221,6 +241,7 @@ func _check_workshop() -> void:
 	_check(session.enter_custom_floor(floor_id).ok, "Load the authored floor")
 	_check(not session.set_user_mod("floor_fixture", false).ok, "An active floor cannot be removed from under the player")
 	var room_id := &"floor_fixture:room/new_floor/room_1"
+	await _check_authored_plates(room_id)
 	_check(session.enter_room(room_id).ok, "Workshop-created link is playable")
 	var preview := session.interact(&"prize")
 	_check(preview.ok and preview.minion.definition_id == &"base:minion/fire_pig_1" and preview.level == 7, "Custom floor hatchery uses the selected minion")
@@ -228,6 +249,36 @@ func _check_workshop() -> void:
 	var updated: Dictionary = UserModRepository.read("floor_fixture").manifest
 	updated.floors.clear()
 	_check(UserModRepository.write(updated).ok and session.load(1).ok and session.state.current_room_id == CustomFloorBuilder.HALL_ID, "An updated mod with its floor removed returns the player safely to the Side Hall")
+
+func _check_authored_plates(destination: StringName) -> void:
+	var mode := CampaignTowerModeService.selected_mode(session.state)
+	shell._show_room_from_state()
+	var view: CampaignRoomView = shell.current_room
+	var route: Dictionary = view.room.exits.filter(func(exit: Dictionary) -> bool: return exit.target_room_id == destination)[0]
+	_check(mode == &"standard" and view._puzzle_tiles.any(func(tile: Dictionary) -> bool: return tile.kind == "slow") and view._puzzle_plate_keys.is_empty() and session.room_exit_lock_message(route).is_empty(), "Standard layout keeps the common tile when Hard overrides it, and the Hard-only plate door is open")
+	session.state.progression["tower_mode"] = "hard"
+	shell._show_room_from_state()
+	await physics_frame
+	view.set_controls_enabled(true)
+	var foot := CustomFloorBuilder.PLAYER_FEET
+	_check(view._puzzle_plate_keys.size() == 2 and session.enter_room(destination).get("code") == "locked_exit", "Hard layout needs both plates before the door opens")
+	view._try_move_axis(Vector2(38, 0))
+	for _step in 24: view._puzzle_movement_tick(Vector2.LEFT)
+	var stopped := view._player.position + foot
+	_check(stopped.x > 576 and stopped.y > 410 and stopped.y < 459 and view._puzzle_force == Vector2.ZERO, "A conveyor ignores opposing input, redirects, and stops at a solid crate")
+	_check(view._puzzle_lights.size() == 1 and not session.room_exit_lock_message(route).is_empty(), "Walking across a plate lights it without opening the door early")
+	view._player.position = Vector2(432, 280) - foot
+	var reset := view._try_move_axis(Vector2(90, 0))
+	_check(reset and view._player.position == view.room.spawn_positions["start"] and view._puzzle_lights.is_empty(), "Crossing a reset tile returns to the entrance and clears the plates")
+	view._player.position = Vector2(380, 280) - foot
+	view._try_move_axis(Vector2(12, 0))
+	view._player.position = Vector2(506, 403) - foot
+	view._try_move_axis(Vector2(12, 0))
+	_check(view._puzzle_lights.size() == 2 and session.room_exit_lock_message(route).is_empty(), "Lighting both plates unlocks the door")
+	_check(session.save().ok and session.load(1).ok and session.room_exit_lock_message(route).is_empty(), "The plate door stays open after saving and reloading")
+	shell._show_room_from_state()
+	_check(shell.current_room._puzzle_lights.size() == 2, "Reload restores both lit plates in the room")
+	await _capture("06_workshop_puzzle")
 
 func _drag_mouse(origin: Vector2, destination: Vector2) -> void:
 	var press := InputEventMouseButton.new()

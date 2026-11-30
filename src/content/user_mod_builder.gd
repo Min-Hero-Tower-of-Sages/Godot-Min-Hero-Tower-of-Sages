@@ -156,9 +156,9 @@ static func _shape_errors(record: Dictionary, context: String) -> PackedStringAr
 			if not value is Array: problems.append("%s must be a list" % field)
 		elif key in ["width", "height", "entry_x", "entry_y", "map_x", "map_y"] and not ((value is int or value is float) and is_finite(float(value))):
 			problems.append("%s must be a finite number" % field)
-		elif key in ["template", "start_room", "destination", "requires_trainer", "minion", "art", "mount", "label"] and not value is String:
+		elif key in ["template", "start_room", "destination", "requires_trainer", "minion", "art", "mount", "label", "puzzle_mode"] and not value is String:
 			problems.append("%s must be text" % field)
-		elif key == "above_player" and not value is bool:
+		elif key in ["above_player", "requires_lit_tiles"] and not value is bool:
 			problems.append("%s must be true or false" % field)
 		if value is Dictionary:
 			problems.append_array(_shape_errors(value, field))
@@ -782,10 +782,14 @@ func _add_custom_room(floor: CustomFloorDefinition, record: Dictionary, rooms: D
 		var sprite := String(object.get("add", ""))
 		var foreign_art := sprite.begins_with("mod_art:") and not sprite.begins_with("mod_art:%s/" % mod_id)
 		var scale := Vector2(float(object.get("x_scale", 1)), float(object.get("y_scale", 1))).abs()
-		var is_directional := RoomPuzzleTile.kind(sprite) in ["arrow", "jump"]
+		var is_directional := RoomPuzzleTile.kind(sprite) in RoomPuzzleTile.DIRECTIONAL
 		if foreign_art or not object_addable(sprite) or scale.x < 0.05 or scale.y < 0.05 or scale.x > 30 or scale.y > 30 or not Rect2(Vector2(-200, -200), dimensions + Vector2(400, 400)).has_point(CustomFloorBuilder.point(object)) or (is_directional and not is_equal_approx(fposmod(float(object.get("rotation", 0)), 90.0), 0.0)):
 			_fail("%s has invalid art, size, position or tile direction for %s" % [context, sprite])
 			return
+		if object.get("puzzle_mode", "all") not in RoomPuzzleTile.MODES:
+			_fail("%s has an invalid puzzle mode" % context)
+			return
+	var has_plates := objects.any(func(object: Dictionary) -> bool: return object.get("add") == "puzzle_light")
 	var feature_ids: Dictionary = {}
 	for feature in features:
 		if not feature is Dictionary or not CustomFloorBuilder.valid_local_id(String(feature.get("id", ""))) or feature_ids.has(feature.id):
@@ -807,6 +811,9 @@ func _add_custom_room(floor: CustomFloorDefinition, record: Dictionary, rooms: D
 		match feature.get("kind"):
 			"door":
 				var requirement := String(feature.get("requires_trainer", ""))
+				if bool(feature.get("requires_lit_tiles", false)) and not has_plates:
+					_fail("%s: door %s needs at least one light plate in this room" % [context, feature.id])
+					return
 				if not rooms.has(feature.get("destination", "")) or (not requirement.is_empty() and feature_ids.get(requirement) != "trainer"):
 					_fail("%s: door %s needs a valid destination and a trainer from this room if locked" % [context, feature.id])
 					return
@@ -904,6 +911,11 @@ static func edited_objects(objects: Array, edits: Array, dimensions: Vector2, pr
 				continue
 		for pair in [["x", "xPos"], ["y", "yPos"], ["x_scale", "xScale"], ["y_scale", "yScale"], ["rotation", "rotation"]]:
 			if edit.has(pair[0]): target[pair[1]] = float(edit[pair[0]])
+		if edit.has("puzzle_mode"):
+			if edit.puzzle_mode in RoomPuzzleTile.MODES and not RoomPuzzleTile.kind(String(target.spriteName)).is_empty():
+				target["puzzle_mode"] = edit.puzzle_mode
+			else:
+				problems.append("%s: a puzzle tile needs a valid tower mode" % context)
 		for pair in [["x_scale", "xScale"], ["y_scale", "yScale"]]:
 			if absf(float(target.get(pair[1], 1.0))) < 0.05 or absf(float(target.get(pair[1], 1.0))) > 40.0:
 				problems.append("%s: object scale must be between 0.05 and 40" % context)

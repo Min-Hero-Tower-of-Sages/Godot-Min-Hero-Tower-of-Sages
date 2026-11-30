@@ -546,9 +546,8 @@ func enter_room(target_room_id: StringName, transition_id: int = -1) -> Dictiona
 	var required_flag := StringName(matching_exit.get("requires_progression_flag", ""))
 	if not required_flag.is_empty() and not _progression_flag_open(required_flag):
 		return {"ok": false, "code": "locked_exit", "message": "that route is still locked", "required_flag": required_flag}
-	var required_encounter := String(matching_exit.get("requires_encounter", ""))
-	if not required_encounter.is_empty() and not bool(state.progression.get("completed_encounters", {}).get(required_encounter, false)):
-		return _error("locked_exit", "Defeat this room’s trainer to open the door.")
+	var lock_message := room_exit_lock_message(matching_exit)
+	if not lock_message.is_empty(): return _error("locked_exit", lock_message)
 	var entry_spawn_id := StringName(matching_exit.get("target_spawn_id", ""))
 	if not entry_spawn_id.is_empty() and entry_spawn_id not in next_room.spawn_ids:
 		return _error("invalid_spawn", "%s does not define entry spawn %s" % [next_room.id, entry_spawn_id])
@@ -566,6 +565,26 @@ func enter_room(target_room_id: StringName, transition_id: int = -1) -> Dictiona
 		return save_result
 	state = candidate
 	return {"ok": true, "room": next_room, "spawn_id": entry_spawn_id, "position": spawn_position}
+
+func room_exit_lock_message(exit_data: Dictionary) -> String:
+	var required_encounter := String(exit_data.get("requires_encounter", ""))
+	if not required_encounter.is_empty() and not bool(state.progression.get("completed_encounters", {}).get(required_encounter, false)):
+		return "Defeat this room’s trainer to open the door."
+	if bool(exit_data.get("requires_lit_tiles", false)):
+		var current := catalog.get_definition(state.current_room_id) as RoomDefinition
+		var mode := CampaignTowerModeService.mode_for_room(state, current)
+		var lit: Array = state.room_state.get(String(current.id), {}).get(RoomPuzzleTile.light_progress_key(mode), [])
+		for plate in RoomPuzzleTile.light_keys(current.payload.objects, mode):
+			if plate not in lit: return "Light all the plates in this room to open the door."
+	return ""
+
+func update_room_lights(room_id: StringName, lights: Array[String]) -> void:
+	if state == null or state.current_room_id != room_id: return
+	var current := catalog.get_definition(room_id) as RoomDefinition
+	if current == null: return
+	var mode := CampaignTowerModeService.mode_for_room(state, current)
+	var data: Dictionary = state.room_state.get_or_add(String(room_id), {})
+	data[RoomPuzzleTile.light_progress_key(mode)] = lights.duplicate()
 
 func interact(interaction_id: StringName, checkpoint_position: Variant = null, checkpoint_spawn_id: StringName = &"") -> Dictionary:
 	if state == null or catalog == null:

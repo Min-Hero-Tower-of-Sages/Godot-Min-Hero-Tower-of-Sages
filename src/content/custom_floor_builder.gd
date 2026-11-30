@@ -70,12 +70,14 @@ static func can_stand(room: RoomDefinition, feet: Vector2) -> bool:
 	if not Rect2(Vector2.ZERO, room.payload.dimensions).has_point(feet): return false
 	for attributes in room.payload.objects:
 		var sprite := String(attributes.get("spriteName", ""))
-		if sprite == "puzzle_pit" and RoomPuzzleTile.contains(RoomPuzzleTile.contact(attributes), feet):
+		if sprite in ["puzzle_pit", "puzzle_reset"] and RoomPuzzleTile.contains(RoomPuzzleTile.contact(attributes), feet):
 			return false
-		if sprite != "collRect": continue
-		var origin := Vector2(float(attributes.xPos), float(attributes.yPos))
-		var extent := Vector2(float(attributes.xScale) * 100.0, float(attributes.yScale) * 50.0)
+		if sprite not in ["collRect", "puzzle_crate"]: continue
+		var bounds := RoomPuzzleTile.CRATE_BOUNDS if sprite == "puzzle_crate" else Rect2(0, 0, 100, 50)
+		var scale := Vector2(float(attributes.xScale), float(attributes.yScale))
+		var extent := bounds.size * scale
 		var angle := deg_to_rad(float(attributes.rotation))
+		var origin := Vector2(float(attributes.xPos), float(attributes.yPos)) + (bounds.position * scale).rotated(angle)
 		var wall := PackedVector2Array([origin, origin + Vector2(extent.x, 0).rotated(angle),
 			origin + extent.rotated(angle), origin + Vector2(0, extent.y).rotated(angle)])
 		if not Geometry2D.intersect_polygons(body, wall).is_empty(): return false
@@ -169,6 +171,7 @@ static func make_room(floor_id: String, record: Dictionary) -> RoomDefinition:
 		var obj := _object(sprite, point(entry), Vector2(float(entry.get("x_scale", 1)), float(entry.get("y_scale", 1))), float(entry.get("rotation", 0)))
 		obj["workshop_object"] = index
 		obj["above_player"] = bool(entry.get("above_player", false))
+		if not RoomPuzzleTile.kind(sprite).is_empty(): obj["puzzle_mode"] = String(entry.get("puzzle_mode", "all"))
 		room.payload.objects.append(obj)
 	var egg_slot := 0
 	for index in record.get("features", []).size():
@@ -193,6 +196,9 @@ static func make_room(floor_id: String, record: Dictionary) -> RoomDefinition:
 				if kind == "door":
 					var target := room_id(floor_id, String(entry.get("destination", "")))
 					var route := {"transition_id": index, "target_room_id": target, "target_spawn_id": &"start"}
+					if bool(entry.get("requires_lit_tiles", false)):
+						route["requires_lit_tiles"] = true
+						door["puzzle_lock"] = true
 					if not String(entry.get("requires_trainer", "")).is_empty():
 						route["requires_encounter"] = encounter_id(floor_id, local_id, String(entry.requires_trainer))
 					room.exits.append(route)

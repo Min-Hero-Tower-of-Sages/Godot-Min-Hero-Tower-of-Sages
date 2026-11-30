@@ -797,6 +797,11 @@ func _object_card(section: ModWorkshopForm, record: Dictionary, key: int) -> voi
 		var target := _object_edit(record, key)
 		for field in values: target[field] = snappedf(float(values[field]), 0.01)
 		_object_changes_done()
+	if not RoomPuzzleTile.kind(String(info.sprite)).is_empty():
+		var scope := {"puzzle_mode": String(info.puzzle_mode)}
+		section.choice("Use in", scope, "puzzle_mode", RoomPuzzleTile.MODES, RoomPuzzleTile.MODE_LABELS, null, func() -> void:
+			_object_edit(record, key)["puzzle_mode"] = scope.puzzle_mode
+			_object_changes_done())
 	for pair in [["Position", "x", "y", 1.0], ["Scale", "x_scale", "y_scale", 0.05]]:
 		var line := section.row(pair[0])
 		for field in [pair[1], pair[2]]:

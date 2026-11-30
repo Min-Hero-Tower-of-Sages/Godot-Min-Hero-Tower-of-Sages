@@ -91,6 +91,11 @@ static func source_floor_index(tower_floor: int) -> int:
 static func mode_for_global_floor(tower_floor: int) -> StringName:
 	return &"hard" if tower_floor >= STANDARD_FLOOR_COUNT else &"standard"
 
+static func mode_for_room(state: CampaignState, room: RoomDefinition) -> String:
+	if not room.custom_floor_id.is_empty():
+		return String(selected_mode(state))
+	return String(mode_for_global_floor(int(state.progression.get("floor_index", 0))))
+
 static func floor_is_unlocked(state: CampaignState, source_floor: int, mode: StringName) -> bool:
 	if state == null:
 		return false

@@ -2,13 +2,6 @@ class_name ModWorkshopFloors
 extends RefCounted
 
 const FEATURE_NAMES := {"door": "Door to a room", "return": "Return to the Side Hall", "egg": "Hatchery egg", "trainer": "Trainer", "heal_party": "Healing stone"}
-const TILE_NOTES := {
-	"ice": "Continue in the direction you entered.",
-	"slow": "Slow movement and stop forced movement.",
-	"arrow": "Keep moving in the arrow’s direction until stopped.",
-	"jump": "Leap in the marked direction and clear gaps.",
-	"pit": "Block walking. Cross it with a jump pad.",
-}
 
 var host: ModWorkshopView
 var _floor: Dictionary
@@ -17,7 +10,8 @@ var _blueprint: ModWorkshopRoomBlueprint
 var _map: ModWorkshopCustomFloorMap
 var _inspector: ScrollContainer
 var _brush := ""
-var _brush_settings := {"rotation": 0}
+var _brush_settings := {"rotation": 0, "puzzle_mode": "all"}
+var _preview_mode := "all"
 var _section := "room"
 var _show_map := true
 
@@ -321,7 +315,7 @@ func _changed_and_rebuild() -> void:
 
 func _refresh_blueprint() -> void:
 	var definition := CustomFloorBuilder.make_room(_floor.id, _room)
-	_blueprint.show_room(definition)
+	_blueprint.show_room(definition, [], _preview_mode)
 	_blueprint.zone_captions.clear()
 	for interaction in definition.interactions:
 		var label := String(interaction.get("kind", "")).capitalize()
@@ -357,11 +351,22 @@ func _floor_details(form: ModWorkshopForm) -> void:
 func _rebuild_inspector() -> void:
 	var form := _reset_inspector()
 	form.changed.connect(_refresh_blueprint)
+	var preview := OptionButton.new()
+	preview.fit_to_longest_item = false
+	preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for option in ["Both modes", "Standard", "Hard"]: preview.add_item(option)
+	preview.select(RoomPuzzleTile.MODES.find(_preview_mode))
+	preview.item_selected.connect(func(index: int) -> void:
+		_preview_mode = RoomPuzzleTile.MODES[index]
+		_refresh_blueprint()
+		_rebuild_inspector())
+	form.row("Preview").add_child(preview)
 	if not _brush.is_empty():
 		var brush_card := form.card("Tile brush")
 		brush_card.note(RoomArtCatalog.caption(_brush), ModWorkshopForm.GOLD)
-		brush_card.note(TILE_NOTES[RoomPuzzleTile.kind(_brush)] + " Click the blueprint to place it on the 64-pixel grid.")
-		if RoomPuzzleTile.kind(_brush) in ["arrow", "jump"]:
+		brush_card.note(RoomPuzzleTile.NOTES[RoomPuzzleTile.kind(_brush)] + " Click the blueprint to place it on the 64-pixel grid.")
+		brush_card.choice("Place in", _brush_settings, "puzzle_mode", RoomPuzzleTile.MODES, RoomPuzzleTile.MODE_LABELS)
+		if RoomPuzzleTile.kind(_brush) in RoomPuzzleTile.DIRECTIONAL:
 			brush_card.choice("Direction", _brush_settings, "rotation", [0, 90, 180, 270], ["Right", "Down", "Left", "Up"])
 		brush_card.button("Finish painting", func() -> void:
 			_brush = ""
@@ -400,8 +405,17 @@ func _object_form(form: ModWorkshopForm, record: Dictionary) -> void:
 	card.number("Y", record, "y", -200, float(_room.height) + 199)
 	card.number("Width ×", record, "x_scale", 0.05, 30, 1, 0.05)
 	card.number("Height ×", record, "y_scale", 0.05, 30, 1, 0.05)
-	if RoomPuzzleTile.kind(record.add) in ["arrow", "jump"]:
-		card.choice("Direction", record, "rotation", [0, 90, 180, 270], ["Right", "Down", "Left", "Up"])
+	if not RoomPuzzleTile.kind(record.add).is_empty():
+		card.choice("Use in", record, "puzzle_mode", RoomPuzzleTile.MODES, RoomPuzzleTile.MODE_LABELS)
+	if RoomPuzzleTile.kind(record.add) in RoomPuzzleTile.DIRECTIONAL:
+		var direction := {"rotation": int(fposmod(float(record.get("rotation", 0)), 360.0))}
+		card.choice("Direction", direction, "rotation", [0, 90, 180, 270], ["Right", "Down", "Left", "Up"], null, func() -> void:
+			var half := Vector2(float(record.get("x_scale", 1)), float(record.get("y_scale", 1))) * 32.0
+			var offset := half.rotated(deg_to_rad(float(record.get("rotation", 0)))) - half.rotated(deg_to_rad(float(direction.rotation)))
+			record.x = float(record.x) + offset.x
+			record.y = float(record.y) + offset.y
+			record.rotation = direction.rotation
+			_refresh_blueprint())
 	else:
 		card.number("Rotation", record, "rotation", -360, 360)
 	if record.add != "collRect" and RoomPuzzleTile.kind(record.add).is_empty():
@@ -464,6 +478,9 @@ func _door_route_fields(card: ModWorkshopForm, feature: Dictionary) -> void:
 	var locks := [""] + trainers.map(func(trainer: Dictionary) -> String: return String(trainer.id))
 	var lock_names := ["Always open"] + trainers.map(func(trainer: Dictionary) -> String: return String(trainer.name))
 	card.choice("Unlock", feature, "requires_trainer", locks, lock_names)
+	card.toggle("Require all light plates", feature, "requires_lit_tiles")
+	if bool(feature.get("requires_lit_tiles", false)):
+		card.note("A mode with no plates leaves this condition open.")
 
 func _pick_art(title: String, entries: Array, callback: Callable) -> void:
 	var picker := ModWorkshopPicker.new()
@@ -491,26 +508,38 @@ func _room_art_choices(include_tiles_and_walls: bool) -> Array:
 
 func _pick_brush() -> void:
 	var entries: Array = []
-	for kind in TILE_NOTES:
-		entries.append({"id": RoomPuzzleTile.PREFIX + kind, "label": RoomPuzzleTile.LABELS[kind], "detail": TILE_NOTES[kind]})
+	for kind in RoomPuzzleTile.NOTES:
+		entries.append({"id": RoomPuzzleTile.PREFIX + kind, "label": RoomPuzzleTile.LABELS[kind], "detail": RoomPuzzleTile.NOTES[kind]})
 	_pick_art("Choose a tile to paint", entries, func(id: String) -> void:
 		_brush = id
 		_blueprint.paint_tiles = true
 		_rebuild_inspector())
 
 func _stamp_tile(point: Vector2) -> void:
-	var rotation := int(_brush_settings.rotation) if RoomPuzzleTile.kind(_brush) in ["arrow", "jump"] else 0
+	var rotation := int(_brush_settings.rotation) if RoomPuzzleTile.kind(_brush) in RoomPuzzleTile.DIRECTIONAL else 0
+	var mode := String(_brush_settings.puzzle_mode)
 	var offset: Vector2 = {0: Vector2.ZERO, 90: Vector2(64, 0), 180: Vector2(64, 64), 270: Vector2(0, 64)}[rotation]
 	var origin := point + offset
+	var replace: Array[int] = []
+	var shared: Array[Dictionary] = []
 	for index in range(_room.objects.size() - 1, -1, -1):
 		var record: Dictionary = _room.objects[index]
 		if not RoomPuzzleTile.kind(record.add).is_empty():
+			var scope := String(record.get("puzzle_mode", "all"))
 			var tile := RoomPuzzleTile.contact({"spriteName": record.add, "xPos": record.x, "yPos": record.y,
 				"xScale": record.get("x_scale", 1), "yScale": record.get("y_scale", 1), "rotation": record.get("rotation", 0)})
 			if RoomPuzzleTile.contains(tile, point + Vector2(32, 32)) and is_equal_approx(float(record.get("x_scale", 1)), 1) and is_equal_approx(float(record.get("y_scale", 1)), 1):
-				_room.objects.remove_at(index)
-	if _room.objects.size() >= CustomFloorBuilder.MAX_OBJECTS: return host.show_message("This room is full.")
-	_room.objects.append({"add": _brush, "x": origin.x, "y": origin.y, "rotation": rotation})
+				if mode == "all" or scope == mode: replace.append(index)
+				elif scope == "all": shared.append(record)
+	if _room.objects.size() - replace.size() >= CustomFloorBuilder.MAX_OBJECTS: return host.show_message("This room is full.")
+	for index in replace: _room.objects.remove_at(index)
+	for record in shared: record["puzzle_mode"] = "hard" if mode == "standard" else "standard"
+	var stamp := {"add": _brush, "x": origin.x, "y": origin.y, "rotation": rotation}
+	if mode != "all": stamp["puzzle_mode"] = mode
+	_room.objects.append(stamp)
+	if mode != "all" and _preview_mode != mode:
+		_preview_mode = mode
+		_rebuild_inspector()
 	host._changed()
 	_refresh_blueprint()
 

@@ -33,7 +33,7 @@ static func texture_name(sprite_name: String) -> String:
 
 static func texture(sprite_name: String) -> Texture2D:
 	var tile := RoomPuzzleTile.kind(sprite_name)
-	if not tile.is_empty(): return RoomPuzzleTile.TEXTURES[tile]
+	if not tile.is_empty(): return RoomPuzzleTile.texture(tile)
 	if sprite_name.begins_with("mod_art:"):
 		var mod_id := sprite_name.trim_prefix("mod_art:").get_slice("/", 0)
 		var path := "sprites/" + sprite_name.get_file()
