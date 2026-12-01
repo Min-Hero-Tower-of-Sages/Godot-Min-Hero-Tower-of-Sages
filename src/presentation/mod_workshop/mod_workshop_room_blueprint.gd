@@ -109,6 +109,8 @@ func show_room(room: RoomDefinition, object_edits: Array = [], puzzle_mode: Stri
 			"workshop_object": int(attributes.get("workshop_object", -1)),
 			"workshop_feature": int(attributes.get("workshop_feature", -1)),
 			"puzzle_mode": String(attributes.get("puzzle_mode", "all")),
+			"puzzle_hidden": bool(attributes.get("puzzle_hidden", false)),
+			"travel_tiles": int(attributes.get("travel_tiles", 0)),
 		}
 		var normalized := original_name.trim_prefix("teleport_").trim_prefix("telport_")
 		if original_name == "collRect" or original_name.begins_with("wallRect_"):
@@ -233,12 +235,16 @@ func _pick(point: Vector2) -> Array:
 		if item.removed or not _layer_visible(item) or not _hit_item(item, point): continue
 		if custom_room and not item.editable: continue
 		if item.kind != "zone" and not object_mode: continue
-		var rank := 0 if item.kind == "zone" else 1
-		var best_rank := 0 if best != null and best.kind == "zone" else 1
+		var rank := _pick_priority(item)
+		var best_rank := _pick_priority(best) if best != null else rank
 		if best == null or rank < best_rank or (rank == best_rank and _screen_area(item) < _screen_area(best)):
 			best = item
 	if best != null: return ["object", int(best.key)]
 	return ["", null]
+
+static func _pick_priority(item: Dictionary) -> int:
+	if item.kind == "zone": return 0
+	return 1 if item.puzzle_hidden else 2
 
 # --- Input --------------------------------------------------------------------------
 
@@ -393,9 +399,14 @@ func _draw() -> void:
 	draw_rect(Rect2(fit.origin, _dimensions * factor), Color8(26, 29, 33))
 	if layers.art:
 		for item in _objects:
-			if item.kind != "art" or item.removed: continue
+			if item.kind != "art" or item.removed or item.puzzle_hidden: continue
 			draw_set_transform_matrix(_item_transform(item))
 			draw_texture(item.texture, Vector2.ZERO, item.tint)
+		for item in _objects:
+			if item.kind != "art" or item.removed or not item.puzzle_hidden: continue
+			draw_set_transform_matrix(_item_transform(item))
+			draw_texture(item.texture, Vector2.ZERO, Color(item.tint, 0.38))
+			draw_rect(Rect2(Vector2.ZERO, item.size), COLOR_ADDED, false, 1.0 / maxf(factor * absf(float(item.scale.x)), 0.1))
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	if snap > 0.0 and editable and _zoom >= 3.0:
 		_draw_grid(fit)

@@ -171,7 +171,9 @@ static func make_room(floor_id: String, record: Dictionary) -> RoomDefinition:
 		var obj := _object(sprite, point(entry), Vector2(float(entry.get("x_scale", 1)), float(entry.get("y_scale", 1))), float(entry.get("rotation", 0)))
 		obj["workshop_object"] = index
 		obj["above_player"] = bool(entry.get("above_player", false))
-		if not RoomPuzzleTile.kind(sprite).is_empty(): obj["puzzle_mode"] = String(entry.get("puzzle_mode", "all"))
+		if not RoomPuzzleTile.kind(sprite).is_empty():
+			for setting in ["puzzle_mode", "puzzle_hidden", "travel_tiles"]:
+				if entry.has(setting): obj[setting] = entry[setting]
 		room.payload.objects.append(obj)
 	var egg_slot := 0
 	for index in record.get("features", []).size():

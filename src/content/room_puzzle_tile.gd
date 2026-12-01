@@ -18,6 +18,8 @@ const NOTES := {
 const MODES := ["all", "standard", "hard"]
 const MODE_LABELS := ["Both modes", "Standard only", "Hard only"]
 const DIRECTIONAL := ["arrow", "conveyor", "jump"]
+const DISTANCE_LIMITED := ["arrow", "conveyor"]
+const MAX_TRAVEL_TILES := 40
 const CRATE_BOUNDS := Rect2(Vector2(2, 15), Vector2(60, 35))
 const ART_DIRECTORY := "res://content/base/art/rooms/"
 const BELT := preload("res://content/base/art/source_symbols/539_Utilities.SpriteHandler_electricRoom_conveyorBelt.png")
@@ -43,7 +45,15 @@ static func contact(attributes: Dictionary) -> Dictionary:
 		"kind": kind(String(attributes.get("spriteName", ""))),
 		"transform": Transform2D(angle, scale, 0.0, origin),
 		"direction": Vector2.RIGHT.rotated(angle).round() * signf(scale.x),
+		"travel_tiles": int(attributes.get("travel_tiles", 0)),
 	}
+
+static func valid_settings(tile: String, record: Dictionary) -> bool:
+	if record.has("puzzle_mode") and record.puzzle_mode not in MODES: return false
+	if record.has("puzzle_hidden") and (tile.is_empty() or not record.puzzle_hidden is bool): return false
+	if not record.has("travel_tiles"): return true
+	var distance: Variant = record.travel_tiles
+	return tile in DISTANCE_LIMITED and (distance is int or distance is float) and distance >= 0 and distance <= MAX_TRAVEL_TILES and float(distance) == floorf(float(distance))
 
 static func contains(tile: Dictionary, point: Vector2) -> bool:
 	var transform: Transform2D = tile.transform

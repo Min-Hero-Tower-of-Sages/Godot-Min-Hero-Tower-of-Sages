@@ -9,6 +9,7 @@ var _session: CampaignSession
 var _panel: Control
 var _category := 0
 var _selected_group := ""
+var _contents_group := ""
 var _message := ""
 var _description: Label
 var _category_buttons: Array[Button] = []
@@ -61,7 +62,13 @@ func _build() -> void:
 		_category_buttons.append(button)
 	_category = clampi(_category, 0, categories.size() - 1)
 	var category: Dictionary = categories[_category]
-	_label(category.name, Vector2(253, 78), Vector2(390, 30), 21)
+	var contents := not _contents_group.is_empty()
+	if contents:
+		var title := _label("Mod contents", Vector2(253, 78), Vector2(280, 30), 21)
+		title.name = "SavedModContentsTitle"
+		TypeGuideView.text_button(_panel, "< Player Mods", Vector2(523, 78), Vector2(120, 29), _close_contents, 14)
+	else:
+		_label(category.name, Vector2(253, 78), Vector2(390, 30), 21)
 	var scroll := ScrollContainer.new()
 	scroll.name = "SavedModRows"
 	scroll.position = Vector2(253, 118)
@@ -72,9 +79,12 @@ func _build() -> void:
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_theme_constant_override("separation", 0)
 	scroll.add_child(rows)
-	for group in category.groups:
-		if String(group).begins_with(PLAYER_PREFIX): _build_player_row(rows, String(group))
-		else: _build_row(rows, String(group))
+	if contents:
+		_build_player_contents(rows, _contents_group.trim_prefix(PLAYER_PREFIX))
+	else:
+		for group in category.groups:
+			if String(group).begins_with(PLAYER_PREFIX): _build_player_row(rows, String(group))
+			else: _build_row(rows, String(group))
 	_description = _label("", Vector2(254, 297), Vector2(389, 108), 13, Color8(223, 226, 235))
 	_description.name = "SavedModDescription"
 	if category.groups.is_empty():
@@ -136,11 +146,17 @@ func _build_player_row(rows: VBoxContainer, group: String) -> void:
 	var row := Control.new()
 	row.custom_minimum_size = Vector2(373, 42)
 	rows.add_child(row)
-	var label := _label(String(loaded.manifest.name) if loaded.ok else mod_id, Vector2.ZERO, Vector2(258, 25), 20, Color8(248, 248, 248), row)
+	var label := _label(String(loaded.manifest.name) if loaded.ok else mod_id, Vector2.ZERO, Vector2(211, 25), 20, Color8(248, 248, 248), row)
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.tooltip_text = label.text
 	var on := _enabled(group)
 	var blockers := UserModService.removal_blockers(_session.state, mod_id) if on else PackedStringArray()
 	var caption := "Not installed" if not loaded.ok else "Owned content keeps it on" if not blockers.is_empty() else "Player mod · v%s" % loaded.manifest.get("version", "1")
-	var rule := _label(caption, Vector2(1, 26), Vector2(272, 19), 12, Color8(185, 192, 207), row)
+	var rule := _label(caption, Vector2(1, 26), Vector2(211, 19), 12, Color8(185, 192, 207), row)
+	if loaded.ok:
+		var contents_button := TypeGuideView.text_button(row, "Contents", Vector2(213, 7), Vector2(70, 28), _open_contents.bind(group), 13)
+		contents_button.mouse_entered.connect(_describe.bind(group))
 	var toggle := SourceMenuArt.button(row, "menus_settings_onButton" if on else "menus_settings_offButton", Vector2(288, 6), _toggle.bind(group))
 	if toggle != null:
 		toggle.name = "SavedModToggle_%s" % group.replace(":", "_")
@@ -152,9 +168,50 @@ func _build_player_row(rows: VBoxContainer, group: String) -> void:
 		target.mouse_filter = Control.MOUSE_FILTER_PASS
 		target.mouse_entered.connect(_describe.bind(group))
 
+func _open_contents(group: String) -> void:
+	_contents_group = group
+	_selected_group = group
+	_message = ""
+	_build()
+
+func _close_contents() -> void:
+	_contents_group = ""
+	_build()
+
+func _build_player_contents(rows: VBoxContainer, mod_id: String) -> void:
+	var loaded := UserModRepository.read(mod_id)
+	if not loaded.ok: return
+	var manifest: Dictionary = loaded.manifest
+	_contents_line(rows, String(manifest.name), 18, Color8(247, 226, 153))
+	for section in [["types", "Types"], ["minions", "Minions"], ["moves", "Moves"], ["talent_trees", "Skill trees"], ["floors", "Custom floors"]]:
+		var entries: Array = manifest.get(section[0], [])
+		if entries.is_empty(): continue
+		_contents_line(rows, "%s (%d)" % [section[1], entries.size()], 15, Color8(247, 226, 153))
+		for entry in entries:
+			_contents_line(rows, String(entry.get("name", entry.get("id", ""))), 15)
+	var changes := PackedStringArray()
+	for section in [["type_chart", "Type matchups"], ["minion_patches", "Minion edits"], ["move_patches", "Move edits"],
+			["trainers", "Trainer edits"], ["hatchery", "Hatchery rules"], ["rooms", "Room edits"]]:
+		var count: int = manifest.get(section[0], []).size()
+		if count > 0: changes.append("%s (%d)" % [section[1], count])
+	if not changes.is_empty():
+		_contents_line(rows, "Changes to existing content", 15, Color8(247, 226, 153))
+		for change in changes: _contents_line(rows, change, 15)
+	if rows.get_child_count() == 1: _contents_line(rows, "This mod has no content entries.", 15)
+
+func _contents_line(rows: VBoxContainer, caption: String, font_size: int, color: Color = Color(0.96, 0.96, 0.96)) -> void:
+	var label := Label.new()
+	label.text = caption
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_override("font", FONT)
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	rows.add_child(label)
+
 func _open_category(index: int) -> void:
 	_category = index
 	_selected_group = ""
+	_contents_group = ""
 	_message = ""
 	_build()
 

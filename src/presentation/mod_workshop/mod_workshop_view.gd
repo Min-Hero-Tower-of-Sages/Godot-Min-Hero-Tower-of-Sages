@@ -1386,7 +1386,7 @@ func _type_badge(id: String, is_move: bool = false) -> Texture2D:
 	var field := "move_badge" if is_move else "badge"
 	for record in _manifest.get("types", []):
 		if String(record.get("id", "")) != id: continue
-		var key := "%s:%s:%s:%s:%s" % [field, id, record.get("name", ""), record.get("color", ""), record.get(field, "")]
+		var key := "%s:%s:%s:%s:%s:%s" % [field, id, record.get("name", ""), record.get("color", ""), record.get("label_color", ""), record.get(field, "")]
 		if not _texture_cache.has(key):
 			var info: Dictionary = record.duplicate()
 			info["color"] = Color.from_string(String(record.get("color", "#ffffff")), Color.WHITE)
@@ -1910,7 +1910,15 @@ func _type_form(form: ModWorkshopForm, record: Dictionary) -> void:
 	form.changed.connect(refresh_head)
 	var identity := form.card("Identity")
 	identity.text("Name", record, "name", 16)
-	identity.color("Color", record, "color")
+	var plate_color := identity.color("Badge color", record, "color")
+	var label_color := identity.color("Badge text", record, "label_color")
+	var refresh_auto_color := func() -> void:
+		if String(record.get("label_color", "")).is_empty(): label_color.color = UserModAssets.automatic_badge_label(plate_color.color)
+	refresh_auto_color.call()
+	identity.changed.connect(refresh_auto_color)
+	identity.button("Automatic", func() -> void:
+		record.erase("label_color")
+		identity.changed.emit(), label_color.get_parent())
 	identity.text("Description", record, "description", 300, true)
 	_type_badge_controls(identity, record, "badge", "Roster badge", "menus_minionType_fire", Vector2i(80, 20))
 	_type_badge_controls(identity, record, "move_badge", "Move tooltip", "moveDescription_type_fire", Vector2i(110, 20))

@@ -78,6 +78,7 @@ var _puzzle_mode := "standard"
 var _puzzle_start := Vector2.ZERO
 var _puzzle_spawn_id := &""
 var _puzzle_force := Vector2.ZERO
+var _puzzle_distance_left := 0.0
 var _puzzle_arrow_chain: Dictionary = {}
 var _puzzle_last_step := Vector2.ZERO
 var _puzzle_last_tile := -1
@@ -171,6 +172,7 @@ func _configure_puzzle(objects: Array, spawn_id: StringName, spawn_position: Vec
 
 func _clear_puzzle_motion() -> void:
 	_puzzle_force = Vector2.ZERO
+	_puzzle_distance_left = 0.0
 	_puzzle_arrow_chain.clear()
 	_puzzle_last_step = Vector2.ZERO
 	_puzzle_last_tile = -1
@@ -405,10 +407,12 @@ func _puzzle_movement_tick(requested: Vector2) -> bool:
 			can_launch = requested.dot(direction) > 0.0 and _puzzle_last_step.dot(direction) <= 0.0
 		if kind == "slow":
 			_puzzle_force = Vector2.ZERO
+			_puzzle_distance_left = 0.0
 			_puzzle_arrow_chain.clear()
 			velocity = Vector2.ZERO
 		elif can_launch and kind in RoomPuzzleTile.DIRECTIONAL:
 			_puzzle_force = _puzzle_tiles[tile_index].direction
+			_puzzle_distance_left = float(_puzzle_tiles[tile_index].travel_tiles) * 64.0
 			velocity = _puzzle_force
 			if kind == "jump":
 				_puzzle_arrow_chain.clear()
@@ -419,6 +423,7 @@ func _puzzle_movement_tick(requested: Vector2) -> bool:
 				# A loop in an authored room must give movement back to the player.
 				_puzzle_arrow_chain.clear()
 				_puzzle_force = Vector2.ZERO
+				_puzzle_distance_left = 0.0
 				velocity = Vector2.ZERO
 			else:
 				_puzzle_arrow_chain[tile_index] = true
@@ -428,10 +433,12 @@ func _puzzle_movement_tick(requested: Vector2) -> bool:
 			velocity = requested
 	_puzzle_last_tile = tile_index
 	if velocity == Vector2.ZERO:
+		_puzzle_arrow_chain.clear()
 		if requested != Vector2.ZERO: _puzzle_last_step = requested
 		return false
 	var before := _player.position
 	var distance := 16.0 if airborne else SOURCE_MOVEMENT_STEP
+	if _puzzle_distance_left > 0.0: distance = minf(distance, _puzzle_distance_left)
 	if velocity.x != 0 and _try_move_axis(Vector2(velocity.x * distance, 0), airborne): return true
 	if velocity.y != 0 and _try_move_axis(Vector2(0, velocity.y * distance), airborne): return true
 	if airborne:
@@ -444,7 +451,11 @@ func _puzzle_movement_tick(requested: Vector2) -> bool:
 			if _touch_puzzle_sensors(landing, landing): return true
 	elif before == _player.position:
 		_puzzle_force = Vector2.ZERO
+		_puzzle_distance_left = 0.0
 		_puzzle_arrow_chain.clear()
+	elif _puzzle_distance_left > 0.0:
+		_puzzle_distance_left -= distance
+		if _puzzle_distance_left <= 0.0: _puzzle_force = Vector2.ZERO
 	_puzzle_last_step = velocity if airborne or before != _player.position else Vector2.ZERO
 	if velocity.y != 0:
 		_set_player_pose(&"front" if velocity.y > 0 else &"back", true, false)
@@ -835,6 +846,7 @@ func _build_world(payload: Variant, character: Dictionary, campaign_context: Dic
 		var attributes: Dictionary = objects[index]
 		var sprite_name := String(attributes.get("spriteName", "")).strip_edges()
 		if not RoomPuzzleTile.active_in_mode(attributes, _puzzle_mode): continue
+		if bool(attributes.get("puzzle_hidden", false)) and not RoomPuzzleTile.kind(sprite_name).is_empty(): continue
 		if sprite_name == "sound3D_river":
 			_add_ambient_sound("riverTrack", attributes, 650.0, 0.7)
 			continue

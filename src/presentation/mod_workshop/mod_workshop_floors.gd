@@ -10,7 +10,7 @@ var _blueprint: ModWorkshopRoomBlueprint
 var _map: ModWorkshopCustomFloorMap
 var _inspector: ScrollContainer
 var _brush := ""
-var _brush_settings := {"rotation": 0, "puzzle_mode": "all"}
+var _brush_settings := {"rotation": 0, "puzzle_mode": "all", "puzzle_hidden": false, "travel_tiles": 0}
 var _preview_mode := "all"
 var _section := "room"
 var _show_map := true
@@ -368,6 +368,7 @@ func _rebuild_inspector() -> void:
 		brush_card.choice("Place in", _brush_settings, "puzzle_mode", RoomPuzzleTile.MODES, RoomPuzzleTile.MODE_LABELS)
 		if RoomPuzzleTile.kind(_brush) in RoomPuzzleTile.DIRECTIONAL:
 			brush_card.choice("Direction", _brush_settings, "rotation", [0, 90, 180, 270], ["Right", "Down", "Left", "Up"])
+		_tile_motion_fields(brush_card, RoomPuzzleTile.kind(_brush), _brush_settings)
 		brush_card.button("Finish painting", func() -> void:
 			_brush = ""
 			_blueprint.paint_tiles = false
@@ -405,9 +406,11 @@ func _object_form(form: ModWorkshopForm, record: Dictionary) -> void:
 	card.number("Y", record, "y", -200, float(_room.height) + 199)
 	card.number("Width ×", record, "x_scale", 0.05, 30, 1, 0.05)
 	card.number("Height ×", record, "y_scale", 0.05, 30, 1, 0.05)
-	if not RoomPuzzleTile.kind(record.add).is_empty():
+	var tile := RoomPuzzleTile.kind(record.add)
+	if not tile.is_empty():
 		card.choice("Use in", record, "puzzle_mode", RoomPuzzleTile.MODES, RoomPuzzleTile.MODE_LABELS)
-	if RoomPuzzleTile.kind(record.add) in RoomPuzzleTile.DIRECTIONAL:
+		_tile_motion_fields(card, tile, record)
+	if tile in RoomPuzzleTile.DIRECTIONAL:
 		var direction := {"rotation": int(fposmod(float(record.get("rotation", 0)), 360.0))}
 		card.choice("Direction", direction, "rotation", [0, 90, 180, 270], ["Right", "Down", "Left", "Up"], null, func() -> void:
 			var half := Vector2(float(record.get("x_scale", 1)), float(record.get("y_scale", 1))) * 32.0
@@ -425,6 +428,12 @@ func _object_form(form: ModWorkshopForm, record: Dictionary) -> void:
 		card.button("Bring front", func() -> void: _reorder_object(record, _room.objects.size() - 1), layers)
 	card.button("Duplicate", func() -> void: _duplicate_objects(_blueprint.selected_objects))
 	card.button("Remove object", func() -> void: _remove_objects(_blueprint.selected_objects))
+
+static func _tile_motion_fields(card: ModWorkshopForm, tile: String, record: Dictionary) -> void:
+	card.toggle("Invisible in game", record, "puzzle_hidden")
+	if tile in RoomPuzzleTile.DISTANCE_LIMITED:
+		card.number("Travel (tiles)", record, "travel_tiles", 0, RoomPuzzleTile.MAX_TRAVEL_TILES)
+		card.note("0 keeps moving until blocked or redirected.")
 
 func _feature_form(form: ModWorkshopForm, feature: Dictionary) -> void:
 	var card := form.card(FEATURE_NAMES[feature.kind])
@@ -536,6 +545,9 @@ func _stamp_tile(point: Vector2) -> void:
 	for record in shared: record["puzzle_mode"] = "hard" if mode == "standard" else "standard"
 	var stamp := {"add": _brush, "x": origin.x, "y": origin.y, "rotation": rotation}
 	if mode != "all": stamp["puzzle_mode"] = mode
+	if _brush_settings.puzzle_hidden: stamp["puzzle_hidden"] = true
+	if RoomPuzzleTile.kind(_brush) in RoomPuzzleTile.DISTANCE_LIMITED and int(_brush_settings.travel_tiles) > 0:
+		stamp["travel_tiles"] = int(_brush_settings.travel_tiles)
 	_room.objects.append(stamp)
 	if mode != "all" and _preview_mode != mode:
 		_preview_mode = mode

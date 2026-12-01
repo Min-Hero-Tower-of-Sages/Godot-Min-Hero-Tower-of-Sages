@@ -64,6 +64,7 @@ func _check_workshop_overrides(example: Dictionary) -> void:
 	authored.minions[0]["shiny"] = {"mode": "art", "file": shiny_png.path}
 	authored.minions[1]["shiny"] = {"mode": "recolor", "hue_shift": 0.23, "neutral_tint": 0.4}
 	authored.types[0]["badge"] = imported.path
+	authored.types[0]["label_color"] = "#fd41a5"
 	var activated := UserModRepository.write(authored)
 	if activated.ok: activated = UserModService.activate(catalog, [{"id": "frost_pack"}])
 	_check(activated.ok, "Activate Workshop overrides: %s" % activated.get("message", ""))
@@ -87,6 +88,14 @@ func _check_workshop_overrides(example: Dictionary) -> void:
 		var bundle := UserModRepository.decode_code(UserModRepository.export_code("frost_pack").code)
 		_check(bundle.ok and bundle.manifest.minions[0].shiny.file == shiny_png.path and bundle.files.has(shiny_png.path), "Sharing includes shiny artwork and its manifest entry")
 		_check(SourceMenuArt.texture("menus_minionType_frost").get_size() == SourceMenuArt.texture("menus_minionType_fire").get_size(), "Imported type badge fits the roster frame")
+		var type := catalog.get_definition(StringName(authored.types[0].id)) as TypeDefinition
+		var style := {"color": type.color, "name": type.display_name}
+		var automatic := UserModAssets.type_badge_image("frost_pack", style, true)
+		style["label_color"] = authored.types[0].label_color
+		var custom := UserModAssets.type_badge_image("frost_pack", style, true)
+		var live := SourceMenuArt.texture("moveDescription_type_frost").get_image()
+		_check(live.get_data() == custom.get_data() and live.get_data() != automatic.get_data(), "The live generated badge uses the chosen text color")
+		_check(bundle.ok and bundle.manifest.types[0].label_color == "#fd41a5", "Sharing preserves the badge text color")
 		var dex := CampaignMinionPediaView.new()
 		root.add_child(dex)
 		dex.configure(catalog, CampaignState.new())

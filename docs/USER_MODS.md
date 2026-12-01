@@ -170,6 +170,8 @@ sets the move's icon separately. Icons are framed at 53 × 51 pixels. Each
 tier can have its own name and energy cost. **Animation timing** can play the
 visual on all targets together, on one target at a time, or once per team.
 Type art has separate **Roster badge** and **Move tooltip** import buttons.
+Use **Badge text** to set the lettering color on both generated badges.
+**Automatic** restores the default contrast for each badge.
 Each cropper uses the dimensions of its in-game slot. Generated badges use
 the original bevel and tooltip fade with lettering sized to fit the type name.
 
@@ -217,6 +219,14 @@ one mode keeps the original tile in the other mode. **Preview** filters the
 blueprint so you can inspect each layout. A custom floor uses the save’s
 selected tower mode. The **Rooms** tab can also place tiles in tower rooms.
 
+Enable **Invisible in game** on the brush or on a placed tile to keep its
+effect and hide its artwork during play. The blueprint shows a translucent
+overlay for hidden tiles, so you can select and adjust their placement.
+On direction arrows and conveyors, **Travel (tiles)** caps movement at
+64 pixels per tile after activation. Walls and brakes can stop it sooner,
+and another directional tile can redirect it. Leave it at zero for
+continuous travel.
+
 Select a door and enable **Require all light plates** to lock it until all
 plates in that room are lit. For a door that only needs a puzzle in Hard Mode,
 place its plates in Hard Mode only. The door’s plate counter appears in play.
@@ -263,6 +273,10 @@ content fingerprints. Missing or invalid mods stop loading with an explanation.
 Reinstall the mod to resume that save. A changed installed mod can still load;
 the save refreshes its reference and the game reports the updated mod. If the
 author removed content the save still needs, restore a compatible copy first.
+
+In **Settings → Mod Menu → Player Mods**, open a mod's **Contents** to
+browse its custom types, minions, moves, skill trees, floors, and counts of
+changes it makes to existing content.
 
 Turning a player mod off is refused while party/storage minions, learned moves
 or skill gems depend on its added content. Other enabled mods must also retain
@@ -373,7 +387,9 @@ Each room has a local `id`, `name`, `template`, `width`, `height`, `entry_x`,
 `entry_y`, plus `objects` and `features`. Optional `map_x` and `map_y` fields
 store where its card appears on the Workshop map. Each feature has a local `id`,
 `kind`, `x`, and `y`. Puzzle objects can set `puzzle_mode` to `all`,
-`standard` or `hard`. Door features use `destination`, can set
+`standard` or `hard`, and `puzzle_hidden` to `true`. Arrows and conveyors
+can set `travel_tiles` to a whole number from 0 to 40. These settings also
+work on puzzle objects in room edits. Door features use `destination`, can set
 `requires_trainer` to a local trainer feature ID, and can set
 `requires_lit_tiles` to `true`. An egg sets `minion` and
 `level`. Use a `return` feature to get back to the Side Hall. The bundled

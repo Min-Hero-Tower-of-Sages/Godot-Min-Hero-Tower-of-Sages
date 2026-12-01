@@ -5,6 +5,7 @@ extends RefCounted
 ## that motion independent of rendering FPS and of the battle's RNG/state.
 const CLOUD_PHASES := [0.3, 0.6, 0.1, 0.7, 0.9]
 const CLOUD_SPEEDS := [1.2, 1.0, 1.0, 1.2, 2.0]
+const GLOW_ART_ORIGIN := Vector2(473, 62)
 var phase := -55.0
 var _clouds: Array[TextureRect] = []
 var _distant: Array[Dictionary] = []
@@ -15,6 +16,7 @@ var _elapsed := 0.0
 
 func configure(scene: Control) -> void:
 	var original := scene.get_node("Clouds") as TextureRect
+	var island := scene.get_node("Island") as TextureRect
 	var scales := [1.0, 0.8, 0.6, 0.8, 0.6]
 	var heights := [-35.0, 5.0, 62.0, -10.0, 30.0]
 	for index in CLOUD_PHASES.size():
@@ -42,7 +44,7 @@ func configure(scene: Control) -> void:
 		layer.size = texture.get_size()
 		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		scene.add_child(layer)
-		scene.move_child(layer, scene.get_node("Island").get_index())
+		scene.move_child(layer, island.get_index())
 		_distant.append({"node": layer, "speed": data[2], "offset": data[3], "start": data[4], "scale": data[5], "height": data[6]})
 	var glow_texture := SourceMenuArt.texture("battleScreenBackground_lanternGlow")
 	if glow_texture != null:
@@ -50,11 +52,19 @@ func configure(scene: Control) -> void:
 		_glow.name = "LanternGlow"
 		_glow.texture = glow_texture
 		_glow.size = glow_texture.get_size()
-		_glow.position = Vector2(302, 178)
 		_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		scene.add_child(_glow)
-		scene.move_child(_glow, scene.get_node("Island").get_index() + 1)
+		island.add_child(_glow)
+		island.resized.connect(_place_glow.bind(island))
+		_place_glow(island)
 	advance(0.0)
+
+func _place_glow(island: TextureRect) -> void:
+	# Match Island's centered aspect-fit texture. Parenting also keeps the
+	# glow aligned while the whole island shifts during Earthquake.
+	var art_size := island.texture.get_size()
+	var fit := minf(island.size.x / art_size.x, island.size.y / art_size.y)
+	_glow.scale = Vector2.ONE * fit
+	_glow.position = (island.size - art_size * fit) * 0.5 + GLOW_ART_ORIGIN * fit
 
 func advance(delta: float) -> void:
 	phase += maxf(0.0, delta) * 3.0

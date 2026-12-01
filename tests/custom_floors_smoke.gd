@@ -218,6 +218,10 @@ func _check_workshop() -> void:
 		editor._brush_settings.rotation = stamp[2]
 		editor._brush_settings.puzzle_mode = stamp[3]
 		editor._stamp_tile(stamp[1])
+	editor._brush = "puzzle_arrow"
+	editor._brush_settings.merge({"rotation": 0, "puzzle_mode": "hard", "puzzle_hidden": true, "travel_tiles": 2}, true)
+	editor._stamp_tile(Vector2(192, 384))
+	_check(editor._blueprint._objects.any(func(item: Dictionary) -> bool: return item.sprite == "puzzle_arrow" and item.puzzle_hidden and item.travel_tiles == 2), "The blueprint keeps invisible tiles visible and editable")
 	for door in editor._room.features:
 		if door.get("destination") == "room_1": door["requires_lit_tiles"] = true
 	editor._brush = ""
@@ -262,6 +266,15 @@ func _check_authored_plates(destination: StringName) -> void:
 	view.set_controls_enabled(true)
 	var foot := CustomFloorBuilder.PLAYER_FEET
 	_check(view._puzzle_plate_keys.size() == 2 and session.enter_room(destination).get("code") == "locked_exit", "Hard layout needs both plates before the door opens")
+	var tile_index := view.room.payload.objects.find_custom(func(item: Dictionary) -> bool: return item.get("puzzle_hidden", false))
+	_check(tile_index >= 0 and not view._art.has_node("SourceObject_%03d" % tile_index), "An invisible arrow has no gameplay sprite")
+	var spawn := view._player.position
+	view._player.position = Vector2(196, 403) - foot
+	for _step in 30:
+		if not view._puzzle_movement_tick(Vector2.ZERO): break
+	_check(view._player.position + foot == Vector2(324, 403) and view._puzzle_force == Vector2.ZERO, "An invisible two-tile arrow carries the player exactly 128 pixels")
+	view._player.position = spawn
+	view._clear_puzzle_motion()
 	view._try_move_axis(Vector2(38, 0))
 	for _step in 24: view._puzzle_movement_tick(Vector2.LEFT)
 	var stopped := view._player.position + foot

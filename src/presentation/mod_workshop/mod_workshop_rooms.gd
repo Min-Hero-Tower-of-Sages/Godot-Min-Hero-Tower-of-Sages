@@ -797,11 +797,22 @@ func _object_card(section: ModWorkshopForm, record: Dictionary, key: int) -> voi
 		var target := _object_edit(record, key)
 		for field in values: target[field] = snappedf(float(values[field]), 0.01)
 		_object_changes_done()
-	if not RoomPuzzleTile.kind(String(info.sprite)).is_empty():
-		var scope := {"puzzle_mode": String(info.puzzle_mode)}
+	var tile := RoomPuzzleTile.kind(String(info.sprite))
+	if not tile.is_empty():
+		var scope := {"puzzle_mode": String(info.puzzle_mode), "puzzle_hidden": info.puzzle_hidden, "travel_tiles": info.travel_tiles}
 		section.choice("Use in", scope, "puzzle_mode", RoomPuzzleTile.MODES, RoomPuzzleTile.MODE_LABELS, null, func() -> void:
 			_object_edit(record, key)["puzzle_mode"] = scope.puzzle_mode
 			_object_changes_done())
+		var hidden := section.toggle("Invisible in game", scope, "puzzle_hidden")
+		hidden.toggled.connect(func(value: bool) -> void:
+			_object_edit(record, key)["puzzle_hidden"] = value
+			_object_changes_done())
+		if tile in RoomPuzzleTile.DISTANCE_LIMITED:
+			var distance := section.number("Travel (tiles)", scope, "travel_tiles", 0, RoomPuzzleTile.MAX_TRAVEL_TILES, int(info.travel_tiles))
+			distance.value_changed.connect(func(value: float) -> void:
+				_object_edit(record, key)["travel_tiles"] = int(value)
+				_object_changes_done())
+			section.note("0 keeps moving until blocked or redirected.")
 	for pair in [["Position", "x", "y", 1.0], ["Scale", "x_scale", "y_scale", 0.05]]:
 		var line := section.row(pair[0])
 		for field in [pair[1], pair[2]]:

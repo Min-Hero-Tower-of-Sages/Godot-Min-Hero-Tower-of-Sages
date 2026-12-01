@@ -156,7 +156,7 @@ static func _shape_errors(record: Dictionary, context: String) -> PackedStringAr
 			if not value is Array: problems.append("%s must be a list" % field)
 		elif key in ["width", "height", "entry_x", "entry_y", "map_x", "map_y"] and not ((value is int or value is float) and is_finite(float(value))):
 			problems.append("%s must be a finite number" % field)
-		elif key in ["template", "start_room", "destination", "requires_trainer", "minion", "art", "mount", "label", "puzzle_mode"] and not value is String:
+		elif key in ["template", "start_room", "destination", "requires_trainer", "minion", "art", "mount", "label", "puzzle_mode", "label_color"] and not value is String:
 			problems.append("%s must be text" % field)
 		elif key in ["above_player", "requires_lit_tiles"] and not value is bool:
 			problems.append("%s must be true or false" % field)
@@ -302,8 +302,12 @@ func _add_type(record: Variant):
 	type.source_mod = pack.source_mod
 	type.color = Color.from_string(String(record.get("color", "#ffffff")), Color.WHITE)
 	if type.display_name.is_empty(): return _fail("type %s has no name" % id)
+	var label_color := String(record.get("label_color", ""))
+	if not label_color.is_empty() and not Color.html_is_valid(label_color):
+		return _fail("type %s needs a hex badge text color" % id)
 	pack.definitions.append(type)
-	type_badges[String(id)] = {"name": type.display_name, "color": type.color, "badge": String(record.get("badge", "")), "move_badge": String(record.get("move_badge", ""))}
+	type_badges[String(id)] = {"name": type.display_name, "color": type.color, "label_color": label_color,
+		"badge": String(record.get("badge", "")), "move_badge": String(record.get("move_badge", ""))}
 
 func _edit_matchup(record: Variant):
 	if not record is Dictionary: return _fail("type chart entries must be objects")
@@ -786,8 +790,8 @@ func _add_custom_room(floor: CustomFloorDefinition, record: Dictionary, rooms: D
 		if foreign_art or not object_addable(sprite) or scale.x < 0.05 or scale.y < 0.05 or scale.x > 30 or scale.y > 30 or not Rect2(Vector2(-200, -200), dimensions + Vector2(400, 400)).has_point(CustomFloorBuilder.point(object)) or (is_directional and not is_equal_approx(fposmod(float(object.get("rotation", 0)), 90.0), 0.0)):
 			_fail("%s has invalid art, size, position or tile direction for %s" % [context, sprite])
 			return
-		if object.get("puzzle_mode", "all") not in RoomPuzzleTile.MODES:
-			_fail("%s has an invalid puzzle mode" % context)
+		if not RoomPuzzleTile.valid_settings(RoomPuzzleTile.kind(sprite), object):
+			_fail("%s has invalid puzzle tile settings for %s" % [context, sprite])
 			return
 	var has_plates := objects.any(func(object: Dictionary) -> bool: return object.get("add") == "puzzle_light")
 	var feature_ids: Dictionary = {}
@@ -911,11 +915,12 @@ static func edited_objects(objects: Array, edits: Array, dimensions: Vector2, pr
 				continue
 		for pair in [["x", "xPos"], ["y", "yPos"], ["x_scale", "xScale"], ["y_scale", "yScale"], ["rotation", "rotation"]]:
 			if edit.has(pair[0]): target[pair[1]] = float(edit[pair[0]])
-		if edit.has("puzzle_mode"):
-			if edit.puzzle_mode in RoomPuzzleTile.MODES and not RoomPuzzleTile.kind(String(target.spriteName)).is_empty():
-				target["puzzle_mode"] = edit.puzzle_mode
-			else:
-				problems.append("%s: a puzzle tile needs a valid tower mode" % context)
+		var tile := RoomPuzzleTile.kind(String(target.spriteName))
+		if RoomPuzzleTile.valid_settings(tile, edit) and (not edit.has("puzzle_mode") or not tile.is_empty()):
+			for setting in ["puzzle_mode", "puzzle_hidden", "travel_tiles"]:
+				if edit.has(setting): target[setting] = edit[setting]
+		else:
+			problems.append("%s: invalid puzzle tile settings for %s" % [context, target.spriteName])
 		for pair in [["x_scale", "xScale"], ["y_scale", "yScale"]]:
 			if absf(float(target.get(pair[1], 1.0))) < 0.05 or absf(float(target.get(pair[1], 1.0))) > 40.0:
 				problems.append("%s: object scale must be between 0.05 and 40" % context)
